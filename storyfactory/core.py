@@ -21,8 +21,8 @@ def create_project(name, genre, premise):
 def list_projects():
     with connect() as conn: return list(conn.execute('SELECT * FROM projects ORDER BY id DESC'))
 def diagnose(text):
-    words = re.findall(r'\\b[\\wÀ-ỹ]+\\b', text, flags=re.UNICODE)
-    sentences = [s.strip() for s in re.split(r'(?<=[.!?…])\\s+', text) if s.strip()]
+    words = re.findall(r'\b[\wÀ-ỹ]+\b', text, flags=re.UNICODE)
+    sentences = [s.strip() for s in re.split(r'(?<=[.!?…])\s+', text) if s.strip()]
     notes = []
     if not text.strip(): notes.append('Chưa có văn bản để đánh giá.')
     if len(words) < 100: notes.append('Mẫu ngắn: cần khoảng 100 từ trở lên để chẩn đoán có ý nghĩa.')
@@ -30,5 +30,5 @@ def diagnose(text):
         avg = sum(len(re.findall(r'\\S+', s)) for s in sentences) / len(sentences)
         if avg > 30: notes.append('Câu có xu hướng dài; hãy kiểm tra khả năng đọc thành tiếng.')
         elif avg < 6: notes.append('Câu khá ngắn; kiểm tra nhịp văn có bị vụn hay không.')
-    if len(re.findall(r'\\b(tuy nhiên|bỗng nhiên|đột nhiên|lúc này)\\b', text.lower())) >= 4: notes.append('Một số cụm chuyển ý có thể đang lặp lại.')
+    if len(re.findall(r'\b(tuy nhiên|bỗng nhiên|đột nhiên|lúc này)\b', text.lower())) >= 4: notes.append('Một số cụm chuyển ý có thể đang lặp lại.')
     return {'word_count': len(words), 'sentence_count': len(sentences), 'notes': notes}
