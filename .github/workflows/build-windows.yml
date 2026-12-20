@@ -1,0 +1,47 @@
+name: Build Windows Portable
+
+on:
+  push:
+    branches: [main, feature/portable-windows-mvp]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - name: Install build tool
+        run: python -m pip install --upgrade pip pyinstaller
+      - name: Run tests
+        run: python -m unittest discover -s tests -v
+      - name: Build portable application
+        run: pyinstaller --noconfirm --clean --windowed --onedir --name StoryFactory app.py --add-data "config;config"
+      - name: Add portable instructions
+        shell: pwsh
+        run: |
+          @'
+          STORY FACTORY - PORTABLE WINDOWS BUILD
+          Keep the complete extracted folder together.
+          Double-click StoryFactory.exe to launch.
+          User data is stored in StoryFactoryData beside the executable.
+          Back up StoryFactoryData before replacing the application.
+          '@ | Set-Content dist/StoryFactory/README-PORTABLE.txt -Encoding UTF8
+      - name: Package portable folder
+        shell: pwsh
+        run: Compress-Archive -Path dist/StoryFactory/* -DestinationPath StoryFactory-Windows-Portable.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StoryFactory-Windows-Portable
+          path: StoryFactory-Windows-Portable.zip
+          if-no-files-found: error
+          retention-days: 30
