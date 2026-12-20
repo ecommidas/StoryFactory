@@ -31,7 +31,7 @@ jobs:
           pyinstaller --noconfirm --clean --onedir --console --name StoryFactory `
             --collect-all streamlit --collect-all altair --collect-all pandas `
             --collect-all pyarrow --collect-all watchdog --collect-all tornado `
-            --collect-all yaml --collect-all PIL --hidden-import streamlit.web.cli `
+            --collect-all yaml --collect-all PIL --hidden-import streamlit.web.cli --hidden-import storyfactory.core `
             launcher.py
           Copy-Item app.py dist/StoryFactory/app.py
           Copy-Item config dist/StoryFactory/config -Recurse
