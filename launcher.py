@@ -3,6 +3,7 @@ from pathlib import Path
 def main():
     root = Path(sys.executable).resolve().parent if getattr(sys, 'frozen', False) else Path(__file__).resolve().parent
     os.chdir(root)
+    os.environ.setdefault('STORY_FACTORY_HOME', str(root))
     os.environ.setdefault('STREAMLIT_SERVER_HEADLESS','false')
     os.environ.setdefault('STREAMLIT_BROWSER_GATHER_USAGE_STATS','false')
     from streamlit.web.cli import main as streamlit_main
