@@ -7,21 +7,9 @@ DEFAULT_MODEL = "gemini-3.8-flash"
 
 
 def _generate(prompt, api_key, model=None, max_output_tokens=6000):
-    if not api_key:
-        raise ValueError("Chưa có Gemini API key. Hãy nhập API key trong phần Cấu hình AI.")
-    try:
-        from google import genai
-    except ImportError as exc:
-        raise RuntimeError("Thiếu google-genai. Hãy tải bản Story Factory mới nhất.") from exc
-    client = genai.Client(api_key=api_key)
-    response = client.models.generate_content(
-        model=model or os.environ.get("GEMINI_MODEL", DEFAULT_MODEL),
-        contents=prompt,
-        config={"temperature": 0.8, "max_output_tokens": max_output_tokens})
-    text = (getattr(response, "text", None) or "").strip()
-    if not text:
-        raise RuntimeError("Gemini không trả về nội dung. Hãy thử lại.")
-    return text
+    from storyfactory.providers import generate
+    return generate("gemini", model or os.environ.get("GEMINI_MODEL", DEFAULT_MODEL),
+                    prompt, api_key, temperature=0.8, max_tokens=max_output_tokens)
 
 
 def analyze_source(source_text, mode, style_bible, api_key, model=None):
