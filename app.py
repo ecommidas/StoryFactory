@@ -143,7 +143,7 @@ with manuscript_tab:
     if stories:
         labels = [f"#{s['id']} · {s['title']}" for s in stories]
         selected = st.selectbox("Bản thảo", labels, key="manuscript_story")
-        story_id = stories[labels.index(selected)]
+        story_id = stories[labels.index(selected)]["id"]
         story = get_story(story_id)
         if not story["outline_json"]:
             st.warning("Tạo outline trước.")
