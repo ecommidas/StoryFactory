@@ -1,8 +1,8 @@
 from __future__ import annotations
-import hashlib, re, sqlite3
+import hashlib, os, re, sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
-APP_DIR = Path(__file__).resolve().parents[1]
+APP_DIR = Path(os.environ.get('STORY_FACTORY_HOME', Path(__file__).resolve().parents[1]))
 STYLE_PATH = APP_DIR / 'config' / 'global_style' / 'style_bible.md'
 DB_PATH = APP_DIR / 'data' / 'storyfactory.sqlite3'
 def connect():
