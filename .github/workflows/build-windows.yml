@@ -1,0 +1,48 @@
+name: Build Windows Portable
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pyinstaller pytest
+      - name: Test
+        run: pytest -q
+      - name: Build EXE
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm --clean --onedir --console --name StoryFactory `
+            --collect-all streamlit --collect-all altair --collect-all pandas `
+            --collect-all pyarrow --collect-all watchdog --collect-all tornado `
+            --collect-all yaml --collect-all PIL --hidden-import streamlit.web.cli `
+            launcher.py
+          Copy-Item app.py dist/StoryFactory/app.py
+          Copy-Item config dist/StoryFactory/config -Recurse
+      - name: Prepare portable data directory
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist/StoryFactory/data | Out-Null
+          'Run StoryFactory.exe. Keep this folder together. Your projects are saved in data/.' | Set-Content dist/StoryFactory/README-PORTABLE.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StoryFactory-Windows-Portable
+          path: dist/StoryFactory/
+          if-no-files-found: error
+          retention-days: 30
