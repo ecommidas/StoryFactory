@@ -33,3 +33,10 @@ def test_story_persistence(tmp_path, monkeypatch):
     assert story["source_analysis"] == "Phân tích"
     assert story["title"] == "Hành trình"
     assert list_chapters(story_id)[0]["content"] == "Ngày ấy trời mưa."
+
+
+def test_benchmark_score_is_bounded():
+    from storyfactory.benchmark import score_story
+    result = score_story(("Đây là một câu chuyện. " * 120), "style")
+    assert 0 <= result["total"] <= 100
+    assert result["word_count"] > 100
