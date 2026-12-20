@@ -40,6 +40,27 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force dist/StoryFactory/data | Out-Null
           'Run StoryFactory.exe. Keep this folder together. Your projects are saved in data/.' | Set-Content dist/StoryFactory/README-PORTABLE.txt
+      - name: Smoke test packaged EXE
+        shell: pwsh
+        run: |
+          $env:STORY_FACTORY_PORT = "18765"
+          $env:STORY_FACTORY_NO_BROWSER = "1"
+          $exe = (Resolve-Path "dist/StoryFactory/StoryFactory.exe").Path
+          $proc = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru -NoNewWindow
+          try {
+            $ready = $false
+            for ($i = 0; $i -lt 40; $i++) {
+              Start-Sleep -Seconds 1
+              try {
+                $response = Invoke-WebRequest -Uri "http://127.0.0.1:18765/_stcore/health" -UseBasicParsing -TimeoutSec 2
+                if ($response.StatusCode -eq 200) { $ready = $true; break }
+              } catch {}
+              if ($proc.HasExited) { throw "EXE exited early with code $($proc.ExitCode)" }
+            }
+            if (-not $ready) { throw "EXE did not serve Streamlit health endpoint within 40 seconds" }
+          } finally {
+            if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: StoryFactory-Windows-Portable
