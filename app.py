@@ -43,8 +43,8 @@ with st.sidebar:
                 save_api_key(keys["gemini"])
             st.success("Đã lưu cấu hình provider cục bộ.")
 
-writer_tab, source_tab, manuscript_tab, style_tab = st.tabs(
-    ["✍️ Sáng tác truyện", "📚 Nguồn & phân tích", "🎧 Bản Full / Short", "Global Style"]
+writer_tab, source_tab, manuscript_tab, style_tab, benchmark_tab = st.tabs(
+    ["✍️ Sáng tác truyện", "📚 Nguồn & phân tích", "🎧 Bản Full / Short", "Global Style", "🏁 So sánh AI"]
 )
 
 with writer_tab:
