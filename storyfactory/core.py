@@ -26,7 +26,10 @@ def connect():
         mode TEXT NOT NULL, source_text TEXT NOT NULL DEFAULT '', source_analysis TEXT NOT NULL DEFAULT '',
         outline_json TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'draft',
         created_at TEXT NOT NULL, updated_at TEXT NOT NULL, FOREIGN KEY(project_id) REFERENCES projects(id))""")
-    conn.execute("""CREATE TABLE IF NOT EXISTS benchmark_runs (\n        id INTEGER PRIMARY KEY AUTOINCREMENT, mode TEXT NOT NULL, premise TEXT NOT NULL,\n        result_json TEXT NOT NULL, created_at TEXT NOT NULL)""")\n    conn.execute("""CREATE TABLE IF NOT EXISTS chapters (
+    conn.execute("""CREATE TABLE IF NOT EXISTS benchmark_runs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, mode TEXT NOT NULL, premise TEXT NOT NULL,
+        result_json TEXT NOT NULL, created_at TEXT NOT NULL)""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS chapters (
         id INTEGER PRIMARY KEY AUTOINCREMENT, story_id INTEGER NOT NULL, chapter_number INTEGER NOT NULL,
         title TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '', content TEXT NOT NULL DEFAULT '',
         updated_at TEXT NOT NULL, UNIQUE(story_id, chapter_number),
