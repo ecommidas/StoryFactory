@@ -26,7 +26,7 @@ def connect():
         mode TEXT NOT NULL, source_text TEXT NOT NULL DEFAULT '', source_analysis TEXT NOT NULL DEFAULT '',
         outline_json TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'draft',
         created_at TEXT NOT NULL, updated_at TEXT NOT NULL, FOREIGN KEY(project_id) REFERENCES projects(id))""")
-    conn.execute("""CREATE TABLE IF NOT EXISTS chapters (
+    conn.execute("""CREATE TABLE IF NOT EXISTS benchmark_runs (\n        id INTEGER PRIMARY KEY AUTOINCREMENT, mode TEXT NOT NULL, premise TEXT NOT NULL,\n        result_json TEXT NOT NULL, created_at TEXT NOT NULL)""")\n    conn.execute("""CREATE TABLE IF NOT EXISTS chapters (
         id INTEGER PRIMARY KEY AUTOINCREMENT, story_id INTEGER NOT NULL, chapter_number INTEGER NOT NULL,
         title TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '', content TEXT NOT NULL DEFAULT '',
         updated_at TEXT NOT NULL, UNIQUE(story_id, chapter_number),
@@ -144,3 +144,16 @@ def diagnose(text):
     if len(re.findall(r"\b(tuy nhiên|bỗng nhiên|đột nhiên|lúc này)\b", text.lower())) >= 4:
         notes.append("Một số cụm chuyển ý có thể đang lặp lại.")
     return {"word_count": len(words), "sentence_count": len(sentences), "notes": notes}
+
+
+def save_benchmark_run(mode, premise, result_json):
+    with connect() as conn:
+        cur = conn.execute("INSERT INTO benchmark_runs (mode,premise,result_json,created_at) VALUES (?,?,?,?)",
+            (mode, premise, result_json, datetime.now(timezone.utc).isoformat()))
+        return int(cur.lastrowid)
+
+
+def list_benchmark_runs(limit=30):
+    with connect() as conn:
+        return [dict(row) for row in conn.execute(
+            "SELECT * FROM benchmark_runs ORDER BY id DESC LIMIT ?", (int(limit),))]
