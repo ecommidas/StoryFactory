@@ -5,7 +5,6 @@ import re
 import time
 
 from storyfactory.providers import generate
-from storyfactory.writer import generate_outline
 
 WEIGHTS = {
     "Narrative voice": 20, "Sentence structure": 15, "Vocabulary": 15,
@@ -35,7 +34,7 @@ PREMISE: {premise}
 Tự xây dựng cốt truyện, nhân vật và viết chương mở đầu hoàn chỉnh khoảng 900-1200 từ.
 Không sao chép tác phẩm có sẵn. Chỉ trả truyện."""
 
-def run_benchmark(models, mode, premise, genre, style, api_keys, chapter_number=1):
+def run_benchmark(models, mode, premise, genre, style, api_keys, chapter_number=1, evaluator=None):
     if len(models) != 3:
         raise ValueError("Benchmark mặc định cần đúng 3 model.")
     started = time.time()
@@ -43,9 +42,20 @@ def run_benchmark(models, mode, premise, genre, style, api_keys, chapter_number=
     if mode == "same_outline":
         # Outline generated once by the first configured model, then shared verbatim.
         first = models[0]
-        raw = generate_outline(premise, genre, "inspired", "", style,
-                               api_keys.get(first["provider"], ""), model=first["model"], chapter_count=6)
-        common_outline = raw
+        outline_prompt = f"""Trả về JSON outline truyện tiếng Việt gồm title, logline, synopsis, characters và chapters.
+Tạo 6 chương; mỗi chương có number, title, summary, turning_point.
+Premise: {premise}
+Thể loại: {genre}
+Global Style Bible: {style}
+Chỉ tạo tác phẩm nguyên bản. Chỉ trả JSON hợp lệ."""
+        raw = generate(first["provider"], first["model"], outline_prompt,
+                       api_keys.get(first["provider"], ""), max_tokens=5000)
+        try:
+            common_outline = json.loads(raw)
+        except json.JSONDecodeError:
+            common_outline = json.loads(raw[raw.find("{"):raw.rfind("}") + 1])
+        if not common_outline.get("chapters"):
+            raise RuntimeError("Model tạo outline chung không hợp lệ.")
     results = []
     for item in models:
         t0 = time.time()
@@ -61,7 +71,18 @@ def run_benchmark(models, mode, premise, genre, style, api_keys, chapter_number=
     for result in results:
         if result["status"] == "success":
             result["metrics"] = score_story(result["content"], style)
+    evaluation = ""
+    if evaluator and len([r for r in results if r["status"] == "success"]) >= 2:
+        anonymous = [{"id": f"Story {i+1}", "content": r["content"][:14000]}
+                     for i, r in enumerate([x for x in results if x["status"] == "success"])]
+        try:
+            evaluation = generate(evaluator["provider"], evaluator["model"],
+                compare_prompt(anonymous, style), api_keys.get(evaluator["provider"], ""),
+                temperature=0.2, max_tokens=4500)
+        except Exception as exc:
+            evaluation = f"AI Judge chưa chạy được: {exc}"
     return {"mode": mode, "outline": common_outline, "results": results,
+            "evaluation": evaluation, "evaluator": evaluator,
             "seconds": round(time.time()-started, 2)}
 
 def score_story(content, style_bible=""):
