@@ -4,9 +4,12 @@ import sys
 import threading
 import traceback
 import webbrowser
-
-# Windows console may default to cp1252; the launcher prints Vietnamese text.\nfor _stream in (sys.stdout, sys.stderr):\n    if hasattr(_stream, "reconfigure"):\n        _stream.reconfigure(encoding="utf-8", errors="replace")
 from pathlib import Path
+
+# Windows may default to cp1252; the launcher also prints Vietnamese text.
+for stream in (sys.stdout, sys.stderr):
+    if hasattr(stream, "reconfigure"):
+        stream.reconfigure(encoding="utf-8", errors="replace")
 
 
 def _free_port(start=8765):
@@ -20,7 +23,7 @@ def _free_port(start=8765):
                 return port
             except OSError:
                 continue
-    raise RuntimeError("Không tìm được cổng trống từ 8765 đến 8824.")
+    raise RuntimeError("Khong tim duoc cong trong tu 8765 den 8824.")
 
 
 def main():
@@ -31,9 +34,9 @@ def main():
 
     port = _free_port()
     url = f"http://127.0.0.1:{port}"
-    print("\nĐang khởi động Story Factory...")
-    print(f"Nếu trình duyệt không tự mở, truy cập: {url}")
-    print("Giữ cửa sổ này mở trong khi sử dụng ứng dụng.\n")
+    print("\nDang khoi dong Story Factory...")
+    print(f"Neu trinh duyet khong tu mo, truy cap: {url}")
+    print("Giu cua so nay mo trong khi su dung ung dung.\n")
 
     if os.environ.get("STORY_FACTORY_NO_BROWSER") != "1":
         threading.Timer(2.5, lambda: webbrowser.open_new_tab(url)).start()
@@ -55,16 +58,17 @@ if __name__ == "__main__":
     try:
         main()
     except Exception:
-        log_dir = Path(sys.executable).resolve().parent / "logs" if getattr(sys, "frozen", False) else Path(__file__).resolve().parent / "logs"
+        base = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
+        log_dir = base / "logs"
         log_dir.mkdir(parents=True, exist_ok=True)
         log_path = log_dir / "startup-error.txt"
         details = traceback.format_exc()
         log_path.write_text(details, encoding="utf-8")
-        print("\nStory Factory không thể khởi động.")
-        print(f"Chi tiết lỗi đã lưu tại: {log_path}")
+        print("\nStory Factory khong the khoi dong.")
+        print(f"Chi tiet loi da luu tai: {log_path}")
         print(details)
         try:
-            input("Nhấn Enter để đóng cửa sổ...")
+            input("Nhan Enter de dong cua so...")
         except EOFError:
             pass
         raise
