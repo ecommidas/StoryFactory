@@ -59,11 +59,29 @@ Chỉ tạo tác phẩm nguyên bản. Chỉ trả JSON hợp lệ."""
     results = []
     for item in models:
         t0 = time.time()
-        prompt = _prompt_for_story(premise, genre, style, common_outline, chapter_number)
         try:
+            model_outline = common_outline
+            if mode == "independent":
+                outline_prompt = f"""Tạo outline truyện tiếng Việt nguyên bản dạng JSON hợp lệ.
+Các trường: title, logline, synopsis, characters, chapters.
+Tạo 6 chương; mỗi chương có number, title, summary, turning_point.
+Premise: {premise}
+Thể loại: {genre}
+Global Style Bible: {style}
+Chỉ trả JSON, không thêm markdown."""
+                raw_outline = generate(item["provider"], item["model"], outline_prompt,
+                    api_keys.get(item["provider"], ""), max_tokens=5000)
+                try:
+                    model_outline = json.loads(raw_outline)
+                except json.JSONDecodeError:
+                    model_outline = json.loads(raw_outline[raw_outline.find("{"):raw_outline.rfind("}") + 1])
+                if not model_outline.get("chapters"):
+                    raise RuntimeError("Model không tạo được outline hợp lệ.")
+            prompt = _prompt_for_story(premise, genre, style, model_outline, chapter_number) if model_outline else _prompt_for_story(premise, genre, style)
             text = generate(item["provider"], item["model"], prompt,
                             api_keys.get(item["provider"], ""), max_tokens=7000)
             results.append({**item, "status": "success", "content": text,
+                            "outline": model_outline if mode == "independent" else None,
                             "seconds": round(time.time()-t0, 2), "error": ""})
         except Exception as exc:
             results.append({**item, "status": "error", "content": "",
