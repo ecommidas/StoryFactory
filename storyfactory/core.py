@@ -1,34 +1,146 @@
 from __future__ import annotations
-import hashlib, os, re, sqlite3
+
+import hashlib
+import os
+import re
+import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
-APP_DIR = Path(os.environ.get('STORY_FACTORY_HOME', Path(__file__).resolve().parents[1]))
-STYLE_PATH = APP_DIR / 'config' / 'global_style' / 'style_bible.md'
-DB_PATH = APP_DIR / 'data' / 'storyfactory.sqlite3'
+
+APP_DIR = Path(os.environ.get("STORY_FACTORY_HOME", Path(__file__).resolve().parents[1]))
+STYLE_PATH = APP_DIR / "config" / "global_style" / "style_bible.md"
+DB_PATH = APP_DIR / "data" / "storyfactory.sqlite3"
+KEY_PATH = APP_DIR / "data" / "gemini_api_key.txt"
+
+
 def connect():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH); conn.row_factory = sqlite3.Row
-    conn.execute('''CREATE TABLE IF NOT EXISTS projects (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, genre TEXT NOT NULL, premise TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, style_version TEXT NOT NULL, style_hash TEXT NOT NULL, style_snapshot TEXT NOT NULL)''')
-    conn.commit(); return conn
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    conn.execute("""CREATE TABLE IF NOT EXISTS projects (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, genre TEXT NOT NULL,
+        premise TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, style_version TEXT NOT NULL,
+        style_hash TEXT NOT NULL, style_snapshot TEXT NOT NULL)""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS stories (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL, title TEXT NOT NULL,
+        mode TEXT NOT NULL, source_text TEXT NOT NULL DEFAULT '', source_analysis TEXT NOT NULL DEFAULT '',
+        outline_json TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'draft',
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL, FOREIGN KEY(project_id) REFERENCES projects(id))""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS chapters (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, story_id INTEGER NOT NULL, chapter_number INTEGER NOT NULL,
+        title TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '', content TEXT NOT NULL DEFAULT '',
+        updated_at TEXT NOT NULL, UNIQUE(story_id, chapter_number),
+        FOREIGN KEY(story_id) REFERENCES stories(id))""")
+    conn.commit()
+    return conn
+
+
 def load_style():
-    text = STYLE_PATH.read_text(encoding='utf-8')
-    return text, hashlib.sha256(text.encode('utf-8')).hexdigest()
+    text = STYLE_PATH.read_text(encoding="utf-8")
+    return text, hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
 def create_project(name, genre, premise):
     style, digest = load_style()
     with connect() as conn:
-        cur = conn.execute('INSERT INTO projects (name,genre,premise,created_at,style_version,style_hash,style_snapshot) VALUES (?,?,?,?,?,?,?)', (name.strip(), genre, premise.strip(), datetime.now(timezone.utc).isoformat(), '1.0', digest, style))
+        cur = conn.execute(
+            "INSERT INTO projects (name,genre,premise,created_at,style_version,style_hash,style_snapshot) VALUES (?,?,?,?,?,?,?)",
+            (name.strip(), genre, premise.strip(), datetime.now(timezone.utc).isoformat(), "1.0", digest, style))
         return int(cur.lastrowid)
+
+
 def list_projects():
-    with connect() as conn: return list(conn.execute('SELECT * FROM projects ORDER BY id DESC'))
+    with connect() as conn:
+        return list(conn.execute("SELECT * FROM projects ORDER BY id DESC"))
+
+
+def get_project(project_id):
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM projects WHERE id=?", (project_id,)).fetchone()
+        return dict(row) if row else None
+
+
+def create_story(project_id, title, mode, source_text=""):
+    now = datetime.now(timezone.utc).isoformat()
+    with connect() as conn:
+        cur = conn.execute(
+            "INSERT INTO stories (project_id,title,mode,source_text,created_at,updated_at) VALUES (?,?,?,?,?,?)",
+            (project_id, title.strip() or "Truyện chưa đặt tên", mode, source_text, now, now))
+        return int(cur.lastrowid)
+
+
+def list_stories(project_id=None):
+    with connect() as conn:
+        rows = (conn.execute("SELECT * FROM stories ORDER BY id DESC") if project_id is None else
+                conn.execute("SELECT * FROM stories WHERE project_id=? ORDER BY id DESC", (project_id,)))
+        return [dict(row) for row in rows]
+
+
+def get_story(story_id):
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM stories WHERE id=?", (story_id,)).fetchone()
+        return dict(row) if row else None
+
+
+def update_story_source(story_id, source_text):
+    with connect() as conn:
+        conn.execute("UPDATE stories SET source_text=?, updated_at=? WHERE id=?",
+                     (source_text, datetime.now(timezone.utc).isoformat(), story_id))
+
+
+def update_story_analysis(story_id, analysis):
+    with connect() as conn:
+        conn.execute("UPDATE stories SET source_analysis=?, updated_at=? WHERE id=?",
+                     (analysis, datetime.now(timezone.utc).isoformat(), story_id))
+
+
+def update_story_outline(story_id, outline_json, title=None):
+    with connect() as conn:
+        if title:
+            conn.execute("UPDATE stories SET outline_json=?, title=?, status='outlined', updated_at=? WHERE id=?",
+                         (outline_json, title, datetime.now(timezone.utc).isoformat(), story_id))
+        else:
+            conn.execute("UPDATE stories SET outline_json=?, status='outlined', updated_at=? WHERE id=?",
+                         (outline_json, datetime.now(timezone.utc).isoformat(), story_id))
+
+
+def save_chapter(story_id, number, title, summary, content):
+    with connect() as conn:
+        conn.execute("""INSERT INTO chapters (story_id,chapter_number,title,summary,content,updated_at)
+            VALUES (?,?,?,?,?,?) ON CONFLICT(story_id,chapter_number) DO UPDATE SET
+            title=excluded.title, summary=excluded.summary, content=excluded.content, updated_at=excluded.updated_at""",
+            (story_id, number, title, summary, content, datetime.now(timezone.utc).isoformat()))
+
+
+def list_chapters(story_id):
+    with connect() as conn:
+        return [dict(row) for row in conn.execute(
+            "SELECT * FROM chapters WHERE story_id=? ORDER BY chapter_number", (story_id,))]
+
+
+def save_api_key(api_key):
+    KEY_PATH.parent.mkdir(parents=True, exist_ok=True)
+    KEY_PATH.write_text(api_key.strip(), encoding="utf-8")
+
+
+def load_api_key():
+    return KEY_PATH.read_text(encoding="utf-8").strip() if KEY_PATH.exists() else os.environ.get("GEMINI_API_KEY", "").strip()
+
+
 def diagnose(text):
-    words = re.findall(r'\b[\wÀ-ỹ]+\b', text, flags=re.UNICODE)
-    sentences = [s.strip() for s in re.split(r'(?<=[.!?…])\s+', text) if s.strip()]
+    words = re.findall(r"\b[\wÀ-ỹ]+\b", text, flags=re.UNICODE)
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?…])\s+", text) if s.strip()]
     notes = []
-    if not text.strip(): notes.append('Chưa có văn bản để đánh giá.')
-    if len(words) < 100: notes.append('Mẫu ngắn: cần khoảng 100 từ trở lên để chẩn đoán có ý nghĩa.')
+    if not text.strip():
+        notes.append("Chưa có văn bản để đánh giá.")
+    if len(words) < 100:
+        notes.append("Mẫu ngắn: cần khoảng 100 từ trở lên để chẩn đoán có ý nghĩa.")
     if sentences:
-        avg = sum(len(re.findall(r'\S+', s)) for s in sentences) / len(sentences)
-        if avg > 30: notes.append('Câu có xu hướng dài; hãy kiểm tra khả năng đọc thành tiếng.')
-        elif avg < 6: notes.append('Câu khá ngắn; kiểm tra nhịp văn có bị vụn hay không.')
-    if len(re.findall(r'\b(tuy nhiên|bỗng nhiên|đột nhiên|lúc này)\b', text.lower())) >= 4: notes.append('Một số cụm chuyển ý có thể đang lặp lại.')
-    return {'word_count': len(words), 'sentence_count': len(sentences), 'notes': notes}
+        avg = sum(len(re.findall(r"\S+", s)) for s in sentences) / len(sentences)
+        if avg > 30:
+            notes.append("Câu có xu hướng dài; hãy kiểm tra khả năng đọc thành tiếng.")
+        elif avg < 6:
+            notes.append("Câu khá ngắn; kiểm tra nhịp văn có bị vụn hay không.")
+    if len(re.findall(r"\b(tuy nhiên|bỗng nhiên|đột nhiên|lúc này)\b", text.lower())) >= 4:
+        notes.append("Một số cụm chuyển ý có thể đang lặp lại.")
+    return {"word_count": len(words), "sentence_count": len(sentences), "notes": notes}
