@@ -4,6 +4,8 @@ import sys
 import threading
 import traceback
 import webbrowser
+
+# Windows console may default to cp1252; the launcher prints Vietnamese text.\nfor _stream in (sys.stdout, sys.stderr):\n    if hasattr(_stream, "reconfigure"):\n        _stream.reconfigure(encoding="utf-8", errors="replace")
 from pathlib import Path
 
 
