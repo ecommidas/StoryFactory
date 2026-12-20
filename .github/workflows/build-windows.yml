@@ -11,7 +11,7 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -31,7 +31,8 @@ jobs:
           pyinstaller --noconfirm --clean --onedir --console --name StoryFactory `
             --collect-all streamlit --collect-all altair --collect-all pandas `
             --collect-all pyarrow --collect-all watchdog --collect-all tornado `
-            --collect-all yaml --collect-all PIL --hidden-import streamlit.web.cli --hidden-import storyfactory.core `
+            --collect-all yaml --collect-all PIL --collect-all google.genai --collect-all google.auth `
+            --hidden-import streamlit.web.cli --hidden-import storyfactory.core --hidden-import storyfactory.writer `
             launcher.py
           Copy-Item app.py dist/StoryFactory/app.py
           Copy-Item config dist/StoryFactory/config -Recurse
@@ -39,7 +40,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist/StoryFactory/data | Out-Null
-          'Run StoryFactory.exe. Keep this folder together. Your projects are saved in data/.' | Set-Content dist/StoryFactory/README-PORTABLE.txt
+          'Run StoryFactory.exe. Keep this folder together. Projects and the local Gemini key are stored in data/.' | Set-Content dist/StoryFactory/README-PORTABLE.txt
       - name: Smoke test packaged EXE
         shell: pwsh
         run: |
