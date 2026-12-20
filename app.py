@@ -5,6 +5,7 @@ from storyfactory.core import (
     create_project, create_story, get_project, get_story, list_chapters, list_projects,
     list_stories, load_api_key, load_style, save_api_key, save_chapter,
     update_story_analysis, update_story_outline, update_story_source,
+    save_benchmark_run, list_benchmark_runs,
 )
 from storyfactory.writer import analyze_source, create_short_version, generate_outline, summarize_chapter, write_chapter
 from storyfactory.providers import PROVIDERS, load_keys, save_keys
@@ -233,11 +234,14 @@ with benchmark_tab:
             model_options = PROVIDERS[provider_id]["models"]
             model_id = st.selectbox(f"Model {idx+1}", model_options, key=f"bench_model_{idx}_{provider_id}")
             selected_models.append({"provider": provider_id, "model": model_id})
-    st.caption("Ưu tiên free: Gemini Free, Groq, OpenRouter Free và Ollama. Free tier có quota/giới hạn riêng; cần API key của từng dịch vụ.")
+    evaluator_provider = st.selectbox("AI Judge (đánh giá ẩn danh)", provider_ids, index=provider_ids.index("gemini"), key="judge_provider")
+    evaluator_model = st.selectbox("Model đánh giá", PROVIDERS[evaluator_provider]["models"], key=f"judge_model_{evaluator_provider}")
+    evaluator = {"provider": evaluator_provider, "model": evaluator_model}
+    st.caption("Ưu tiên free: Gemini Free, Groq, OpenRouter Free và Ollama. Free tier có quota/giới hạn riêng; cần API key của từng dịch vụ. AI Judge là lượt gọi bổ sung.")
     if st.button("🚀 Chạy benchmark 3 AI", type="primary", disabled=not premise_b.strip()):
         try:
             with st.spinner("Đang chạy 3 model tuần tự để tránh quá tải và giới hạn đồng thời..."):
-                result = run_benchmark(selected_models, mode_key, premise_b, genre_b, style, keys)
+                result = run_benchmark(selected_models, mode_key, premise_b, genre_b, style, keys, evaluator=evaluator)
             st.session_state["latest_benchmark"] = result
             save_benchmark_run(mode_key, premise_b, json.dumps(result, ensure_ascii=False))
         except Exception as exc:
@@ -246,6 +250,9 @@ with benchmark_tab:
     if result:
         st.markdown("### Kết quả lần chạy gần nhất")
         st.caption(f"Tổng thời gian: {result['seconds']} giây · Chế độ: {result['mode']}")
+        if result.get("evaluation"):
+            st.markdown("#### Đánh giá so sánh từ AI Judge")
+            st.markdown(result["evaluation"])
         successful = [r for r in result["results"] if r["status"] == "success"]
         if successful:
             rows = []
