@@ -1,0 +1,70 @@
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+
+APP_DIR = Path(os.environ.get("STORY_FACTORY_HOME", Path(__file__).resolve().parents[1]))
+KEYS_PATH = APP_DIR / "data" / "provider_keys.json"
+
+# IDs are stable; model IDs/endpoints can be edited as providers evolve.
+PROVIDERS = {
+    "gemini": {"label": "Google Gemini", "kind": "gemini", "models": ["gemini-3.8-flash"], "free_first": True},
+    "groq": {"label": "Groq", "kind": "openai", "base_url": "https://api.groq.com/openai/v1", "models": ["openai/gpt-oss-20b", "llama-3.3-70b-versatile"], "free_first": True},
+    "openrouter": {"label": "OpenRouter", "kind": "openai", "base_url": "https://openrouter.ai/api/v1", "models": ["meta-llama/llama-3.3-70b-instruct:free"], "free_first": True},
+    "deepseek": {"label": "DeepSeek", "kind": "openai", "base_url": "https://api.deepseek.com", "models": ["deepseek-chat"], "free_first": False},
+    "qwen": {"label": "Qwen / Alibaba", "kind": "openai", "base_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1", "models": ["qwen-flash"], "free_first": True},
+    "openai": {"label": "OpenAI", "kind": "openai", "base_url": "https://api.openai.com/v1", "models": ["gpt-4.1-mini"], "free_first": False},
+    "anthropic": {"label": "Anthropic Claude", "kind": "anthropic", "models": ["claude-3-5-haiku-latest"], "free_first": False},
+    "xai": {"label": "xAI Grok", "kind": "openai", "base_url": "https://api.x.ai/v1", "models": ["grok-3-mini"], "free_first": False},
+    "ollama": {"label": "Ollama Local", "kind": "openai", "base_url": "http://localhost:11434/v1", "models": ["qwen3.5:9b"], "free_first": True},
+}
+
+def load_keys():
+    if KEYS_PATH.exists():
+        try:
+            return json.loads(KEYS_PATH.read_text(encoding="utf-8"))
+        except (ValueError, OSError):
+            return {}
+    return {}
+
+def save_keys(keys):
+    KEYS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    KEYS_PATH.write_text(json.dumps(keys, ensure_ascii=False, indent=2), encoding="utf-8")
+
+def generate(provider_id, model, prompt, api_key="", temperature=0.8, max_tokens=6000):
+    if provider_id not in PROVIDERS:
+        raise ValueError(f"Provider chưa được hỗ trợ: {provider_id}")
+    cfg = PROVIDERS[provider_id]
+    kind = cfg["kind"]
+    if kind == "gemini":
+        key = api_key or os.environ.get("GEMINI_API_KEY", "")
+        if not key:
+            raise ValueError("Chưa nhập Gemini API key.")
+        from google import genai
+        client = genai.Client(api_key=key)
+        response = client.models.generate_content(
+            model=model, contents=prompt,
+            config={"temperature": temperature, "max_output_tokens": max_tokens})
+        result = (getattr(response, "text", None) or "").strip()
+    elif kind == "anthropic":
+        if not api_key:
+            raise ValueError("Chưa nhập Anthropic API key.")
+        from anthropic import Anthropic
+        response = Anthropic(api_key=api_key).messages.create(
+            model=model, max_tokens=max_tokens, temperature=temperature,
+            messages=[{"role": "user", "content": prompt}])
+        result = "".join(block.text for block in response.content if getattr(block, "type", "") == "text").strip()
+    else:
+        key = api_key or ("ollama" if provider_id == "ollama" else "")
+        if provider_id != "ollama" and not key:
+            raise ValueError(f"Chưa nhập API key cho {cfg['label']}.")
+        from openai import OpenAI
+        client = OpenAI(api_key=key, base_url=cfg["base_url"])
+        response = client.chat.completions.create(
+            model=model, messages=[{"role": "user", "content": prompt}],
+            temperature=temperature, max_tokens=max_tokens)
+        result = (response.choices[0].message.content or "").strip()
+    if not result:
+        raise RuntimeError(f"{cfg['label']} không trả về nội dung.")
+    return result

@@ -5,8 +5,11 @@ from storyfactory.core import (
     create_project, create_story, get_project, get_story, list_chapters, list_projects,
     list_stories, load_api_key, load_style, save_api_key, save_chapter,
     update_story_analysis, update_story_outline, update_story_source,
+    save_benchmark_run, list_benchmark_runs,
 )
 from storyfactory.writer import analyze_source, create_short_version, generate_outline, summarize_chapter, write_chapter
+from storyfactory.providers import PROVIDERS, load_keys, save_keys
+from storyfactory.benchmark import run_benchmark
 
 st.set_page_config(page_title="Story Factory", page_icon="📚", layout="wide")
 st.title("📚 Story Factory")
@@ -23,10 +26,25 @@ with st.sidebar:
         else:
             st.warning("Hãy nhập API key.")
     st.caption("Model mặc định: gemini-3.8-flash")
-    st.caption("Key lưu dạng văn bản trong data/gemini_api_key.txt. Không chia sẻ thư mục data/.")
+    st.caption("Key Gemini cũ vẫn được giữ nguyên trong data/.")
+    with st.expander("Cấu hình các AI Provider"):
+        keys = load_keys()
+        keys.setdefault("gemini", load_api_key())
+        for provider_id, cfg in PROVIDERS.items():
+            if provider_id == "ollama":
+                st.caption("Ollama Local: cần cài Ollama và tải model; không cần API key.")
+                continue
+            keys[provider_id] = st.text_input(
+                f"{cfg['label']} API Key", value=keys.get(provider_id, ""),
+                type="password", key=f"provider_key_{provider_id}")
+        if st.button("Lưu cấu hình AI", use_container_width=True):
+            save_keys(keys)
+            if keys.get("gemini", "").strip():
+                save_api_key(keys["gemini"])
+            st.success("Đã lưu cấu hình provider cục bộ.")
 
-writer_tab, source_tab, manuscript_tab, style_tab = st.tabs(
-    ["✍️ Sáng tác truyện", "📚 Nguồn & phân tích", "🎧 Bản Full / Short", "Global Style"]
+writer_tab, source_tab, manuscript_tab, style_tab, benchmark_tab = st.tabs(
+    ["✍️ Sáng tác truyện", "📚 Nguồn & phân tích", "🎧 Bản Full / Short", "Global Style", "🏁 So sánh AI"]
 )
 
 with writer_tab:
@@ -190,3 +208,69 @@ with style_tab:
     st.subheader("Global Style Engine")
     st.caption("SHA-256: " + style_hash)
     st.markdown(style)
+
+
+with benchmark_tab:
+    st.subheader("AI Benchmark Studio")
+    st.caption("Chạy 3 model trên cùng một đề bài. Kết quả heuristic chỉ là điểm sơ bộ, không phải đánh giá văn học khách quan.")
+    keys = load_keys()
+    keys.setdefault("gemini", load_api_key())
+    premise_b = st.text_area("Đề bài / premise", height=120, key="benchmark_premise")
+    genre_b = st.selectbox("Thể loại", ["Tiên hiệp", "Fantasy", "Trinh thám", "Kinh dị", "Tình cảm", "Đời sống", "Phiêu lưu", "Khác"], key="benchmark_genre")
+    mode_b = st.radio("Chế độ benchmark", [
+        "Cùng outline, cùng chương · So sánh năng lực viết",
+        "Sáng tác độc lập · So sánh năng lực sáng tạo"
+    ], key="benchmark_mode")
+    mode_key = "same_outline" if mode_b.startswith("Cùng") else "independent"
+    st.markdown("#### Chọn 3 model")
+    provider_ids = list(PROVIDERS.keys())
+    selected_models = []
+    cols = st.columns(3)
+    for idx, col in enumerate(cols):
+        with col:
+            default_provider = ["gemini", "groq", "openrouter"][idx]
+            provider_id = st.selectbox(f"Provider {idx+1}", provider_ids,
+                index=provider_ids.index(default_provider), key=f"bench_provider_{idx}")
+            model_options = PROVIDERS[provider_id]["models"]
+            model_id = st.selectbox(f"Model {idx+1}", model_options, key=f"bench_model_{idx}_{provider_id}")
+            selected_models.append({"provider": provider_id, "model": model_id})
+    evaluator_provider = st.selectbox("AI Judge (đánh giá ẩn danh)", provider_ids, index=provider_ids.index("gemini"), key="judge_provider")
+    evaluator_model = st.selectbox("Model đánh giá", PROVIDERS[evaluator_provider]["models"], key=f"judge_model_{evaluator_provider}")
+    evaluator = {"provider": evaluator_provider, "model": evaluator_model}
+    st.caption("Ưu tiên free: Gemini Free, Groq, OpenRouter Free và Ollama. Free tier có quota/giới hạn riêng; cần API key của từng dịch vụ. AI Judge là lượt gọi bổ sung.")
+    if st.button("🚀 Chạy benchmark 3 AI", type="primary", disabled=not premise_b.strip()):
+        try:
+            with st.spinner("Đang chạy 3 model tuần tự để tránh quá tải và giới hạn đồng thời..."):
+                result = run_benchmark(selected_models, mode_key, premise_b, genre_b, style, keys, evaluator=evaluator)
+            st.session_state["latest_benchmark"] = result
+            save_benchmark_run(mode_key, premise_b, json.dumps(result, ensure_ascii=False))
+        except Exception as exc:
+            st.error(f"Benchmark không hoàn tất: {exc}")
+    result = st.session_state.get("latest_benchmark")
+    if result:
+        st.markdown("### Kết quả lần chạy gần nhất")
+        st.caption(f"Tổng thời gian: {result['seconds']} giây · Chế độ: {result['mode']}")
+        if result.get("evaluation"):
+            st.markdown("#### Đánh giá so sánh từ AI Judge")
+            st.markdown(result["evaluation"])
+        successful = [r for r in result["results"] if r["status"] == "success"]
+        if successful:
+            rows = []
+            for item in successful:
+                metrics = item["metrics"]
+                rows.append({"Provider": item["provider"], "Model": item["model"],
+                    "Điểm sơ bộ": metrics["total"], "Số từ": metrics["word_count"],
+                    "Thời gian (s)": item["seconds"]})
+            st.dataframe(rows, use_container_width=True, hide_index=True)
+            for item in successful:
+                with st.expander(f"{item['provider']} · {item['model']} — {item['metrics']['total']}/100"):
+                    st.json(item["metrics"])
+                    st.markdown(item["content"])
+                    st.download_button("Tải bản truyện (.md)", item["content"],
+                        file_name=f"benchmark-{item['provider']}-{item['model'].replace('/', '-')}.md")
+        for item in result["results"]:
+            if item["status"] == "error":
+                st.error(f"{item['provider']} / {item['model']}: {item['error']}")
+    with st.expander("Lịch sử benchmark đã lưu"):
+        for run in list_benchmark_runs():
+            st.write(f"#{run['id']} · {run['mode']} · {run['created_at']} · {run['premise'][:100]}")
