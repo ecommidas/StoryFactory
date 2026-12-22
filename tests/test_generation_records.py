@@ -136,19 +136,21 @@ def test_story_blueprint_analyzer_validates_schema_and_chapter_count(monkeypatch
              "turning_point": "A light appears", "hook": "Who sent it?"},
             {"number": 2, "title": "Fog", "purpose": "Investigate", "conflict": "Danger",
              "turning_point": "The map changes", "hook": "A door opens"},
+            {"number": 3, "title": "The Keeper", "purpose": "Reveal", "conflict": "Distrust",
+             "turning_point": "The sender is found", "hook": "A second signal begins"},
         ],
     }
     monkeypatch.setattr("storyfactory.providers.generate", lambda *a, **k: json.dumps(blueprint))
     result = writer.analyze_story_blueprint(
         "A lighthouse keeper hears a signal.", "Mystery", "inspired", "Style",
-        "key", chapter_count=2)
-    assert len(result["chapter_beats"]) == 2
+        "key", chapter_count=3)
+    assert len(result["chapter_beats"]) == 3
     assert result["chapter_beats"][1]["number"] == 2
 
-    blueprint["chapter_beats"] = blueprint["chapter_beats"][:1]
+    blueprint["chapter_beats"] = blueprint["chapter_beats"][:2]
     monkeypatch.setattr("storyfactory.providers.generate", lambda *a, **k: json.dumps(blueprint))
     import pytest
-    with pytest.raises(RuntimeError, match="thay vì 2"):
+    with pytest.raises(RuntimeError, match="thay vì 3"):
         writer.analyze_story_blueprint(
             "A lighthouse keeper hears a signal.", "Mystery", "inspired", "Style",
             "key", chapter_count=2)
