@@ -10,7 +10,7 @@ STYLE_ARCHIVE_PATH = "config/global_style/style_bible.md"
 MANIFEST_PATH = "manifest.json"
 MEDIA_ARCHIVE_PREFIX = "media/sources/"
 AUDIO_ARCHIVE_PREFIX = "audio/productions/"
-MAX_ARCHIVE_BYTES = 512 * 1024 * 1024
+MAX_ARCHIVE_BYTES = 4 * 1024 * 1024 * 1024
 
 def _sha256(path):
     h = hashlib.sha256()
