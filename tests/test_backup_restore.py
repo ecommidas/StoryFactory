@@ -135,3 +135,28 @@ def test_tampered_generated_audio_rejected_before_restore(tmp_path, monkeypatch)
     with pytest.raises(ValueError, match="Audio trong backup không khớp checksum"):
         backup.restore_backup(tampered, db, style, tmp_path / "backups")
     assert audio_file.read_bytes() == b"valid generated audio"
+
+
+
+def test_restore_rolls_back_overwritten_audio_if_database_restore_fails(tmp_path, monkeypatch):
+    db, style, project, story, media_file = setup_data(tmp_path, monkeypatch)
+    audio_dir = db.parent / "audio_productions" / f"story_{story}"
+    audio_dir.mkdir(parents=True)
+    audio_file = audio_dir / "book.mp3"
+    audio_file.write_bytes(b"backup version")
+    archive = backup.create_backup(db, style, tmp_path / "backups")
+    audio_file.write_bytes(b"active version")
+    original_restore = backup._restore_database_snapshot
+    calls = {"count": 0}
+
+    def fail_once(source, destination):
+        if calls["count"] == 0:
+            calls["count"] += 1
+            raise RuntimeError("simulated database restore failure")
+        return original_restore(source, destination)
+
+    monkeypatch.setattr(backup, "_restore_database_snapshot", fail_once)
+    with pytest.raises(RuntimeError, match="simulated database restore failure"):
+        backup.restore_backup(archive, db, style, tmp_path / "backups")
+    assert audio_file.read_bytes() == b"active version"
+    assert core.get_project(project)["name"] == "Project A"
