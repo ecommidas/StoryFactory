@@ -51,7 +51,7 @@ with st.sidebar:
         list(PROVIDERS.keys()),
         format_func=lambda provider_id: PROVIDERS[provider_id]["label"],
     )
-    writer_model = st.selectbox("Model sáng tác", PROVIDERS[writer_provider]["models"])
+    writer_model = st.text_input("Model ID sáng tác", value=PROVIDERS[writer_provider]["models"][0], key=f"writer_model_{writer_provider}")
     writer_api_key = keys.get(writer_provider, "")
     writer_ready = writer_provider == "ollama" or bool(writer_api_key.strip())
     st.caption(f"Model đang chọn: {writer_provider} / {writer_model}")
@@ -258,10 +258,10 @@ with benchmark_tab:
             provider_id = st.selectbox(f"Provider {idx+1}", provider_ids,
                 index=provider_ids.index(default_provider), key=f"bench_provider_{idx}")
             model_options = PROVIDERS[provider_id]["models"]
-            model_id = st.selectbox(f"Model {idx+1}", model_options, key=f"bench_model_{idx}_{provider_id}")
+            model_id = st.text_input(f"Model ID {idx+1}", value=model_options[0], key=f"bench_model_{idx}_{provider_id}")
             selected_models.append({"provider": provider_id, "model": model_id})
     evaluator_provider = st.selectbox("AI Judge (đánh giá ẩn danh)", provider_ids, index=provider_ids.index("gemini"), key="judge_provider")
-    evaluator_model = st.selectbox("Model đánh giá", PROVIDERS[evaluator_provider]["models"], key=f"judge_model_{evaluator_provider}")
+    evaluator_model = st.text_input("Model ID đánh giá", value=PROVIDERS[evaluator_provider]["models"][0], key=f"judge_model_{evaluator_provider}")
     evaluator = {"provider": evaluator_provider, "model": evaluator_model}
     st.caption("Ưu tiên free: Gemini Free, Groq, OpenRouter Free và Ollama. Free tier có quota/giới hạn riêng; cần API key của từng dịch vụ. AI Judge là lượt gọi bổ sung.")
     if st.button("🚀 Chạy benchmark 3 AI", type="primary", disabled=not premise_b.strip()):
