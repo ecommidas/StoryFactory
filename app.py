@@ -735,7 +735,7 @@ with audio_tab:
                                         except Exception as exc:
                                             st.error(f"Không cập nhật được chunks: {exc}")
                                     chunk_labels = [
-                                        f"Ch {chunk.get('chapter_index', '?')} · #{chunk.get('order_index', i)} · {chunk.get('speaker') or 'default'} · {str(chunk.get('text') or '')[:72]}"
+                                        f"Ch {chunk.get('chapter_index', '?')} · #{chunk.get('order_index') if chunk.get('order_index') is not None else i} · {chunk.get('speaker') or 'default'} · {str(chunk.get('text') or '')[:72]}"
                                         for i, chunk in enumerate(chunks)
                                     ]
                                     selected_chunk_label = st.selectbox(
@@ -749,7 +749,9 @@ with audio_tab:
                                     if selected_chunk.get("file_url"):
                                         try:
                                             chunk_audio = client.fetch_chunk_audio(production["job_id"], selected_chunk["file_url"])
-                                            st.audio(chunk_audio, format="audio/wav")
+                                            chunk_path = str(selected_chunk.get("relative_file") or selected_chunk.get("file_url") or "").lower()
+                                            chunk_format = "audio/mpeg" if chunk_path.endswith(".mp3") else ("audio/ogg" if chunk_path.endswith(".ogg") else "audio/wav")
+                                            st.audio(chunk_audio, format=chunk_format)
                                         except Exception as exc:
                                             st.warning(f"Không nghe thử được chunk hiện tại: {exc}")
                                     edited_chunk_text = st.text_area(
