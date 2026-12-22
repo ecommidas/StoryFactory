@@ -2,7 +2,7 @@ name: Build Windows Portable
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'feat/**']
   workflow_dispatch:
 
 permissions:
@@ -33,6 +33,7 @@ jobs:
             --collect-all pyarrow --collect-all watchdog --collect-all tornado `
             --collect-all yaml --collect-all PIL --collect-all google.genai --collect-all google.auth --collect-all openai --collect-all anthropic `
             --hidden-import streamlit.web.cli --hidden-import storyfactory.core --hidden-import storyfactory.writer `
+            --hidden-import storyfactory.integrations --hidden-import storyfactory.integrations.registry `
             launcher.py
           Copy-Item app.py dist/StoryFactory/app.py
           Copy-Item config dist/StoryFactory/config -Recurse
