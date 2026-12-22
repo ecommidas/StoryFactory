@@ -2,7 +2,7 @@
 from __future__ import annotations
 import hashlib, json, os, shutil, sqlite3, tempfile, zipfile
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 FORMAT_VERSION = 1
 DB_ARCHIVE_PATH = "database/storyfactory.sqlite3"
@@ -79,7 +79,9 @@ def _validate_archive(archive_path, temp_dir):
                 raise ValueError("Backup thiếu database, Global Style hoặc manifest.")
             if len(names) != len(set(names)):
                 raise ValueError("Backup có tên tệp trùng lặp.")
-            if any(Path(n).is_absolute() or ".." in Path(n).parts or "\\\\" in n for n in names):
+            if any(PurePosixPath(n).is_absolute() or PureWindowsPath(n).is_absolute()
+                   or ".." in PurePosixPath(n).parts or ".." in PureWindowsPath(n).parts
+                   or "\\" in n for n in names):
                 raise ValueError("Backup chứa đường dẫn không an toàn.")
             if sum(i.file_size for i in infos) > MAX_ARCHIVE_BYTES:
                 raise ValueError("Backup vượt giới hạn dung lượng.")
@@ -170,8 +172,10 @@ def restore_backup(archive_path, db_path, style_path, backup_dir=None):
                         relative = media_file.relative_to(staged_media)
                         target_media = db_path.parent / relative
                         target_media.parent.mkdir(parents=True, exist_ok=True)
-                        if not target_media.exists():
-                            shutil.copy2(media_file, target_media)
+                        if not target_media.exists() or _sha256(target_media) != _sha256(media_file):
+                            staged_target = target_media.with_name(target_media.name + ".restore-tmp")
+                            shutil.copy2(media_file, staged_target)
+                            os.replace(staged_target, target_media)
             _restore_database_snapshot(staged_db, db_path)
         except Exception:
             style_stage.unlink(missing_ok=True)
