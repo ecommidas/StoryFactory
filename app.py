@@ -204,9 +204,11 @@ with source_tab:
                 if not pasted_text.strip():
                     st.warning("Hãy nhập nội dung trước khi lưu.")
                 else:
+                    pasted_filename = pasted_name.strip() or "Ghi chú"
+                    if not Path(pasted_filename).suffix:
+                        pasted_filename += ".txt"
                     payload = inspect_source_file(
-                        (pasted_name.strip() or "Ghi chú") + ".txt",
-                        pasted_text.encode("utf-8")).to_dict()
+                        pasted_filename, pasted_text.encode("utf-8")).to_dict()
                     source_id, created = add_source_document(project["id"], payload)
                     st.success("Đã thêm văn bản." if created else f"Nội dung đã tồn tại (nguồn #{source_id}).")
                     st.rerun()
