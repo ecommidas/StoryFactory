@@ -58,8 +58,8 @@ def create_backup(db_path, style_path, backup_dir=None, media_dir=None, audio_di
         audio_files = {}
         if audio_dir.exists():
             for audio_file in sorted(p for p in audio_dir.rglob("*") if p.is_file()):
-                relative = audio_file.relative_to(audio_dir.parent).as_posix()
-                archive_name = "audio/" + relative
+                relative = audio_file.relative_to(audio_dir).as_posix()
+                archive_name = AUDIO_ARCHIVE_PREFIX + relative
                 audio_files[archive_name] = _sha256(audio_file)
         manifest = {
             "format": "storyfactory-backup", "format_version": FORMAT_VERSION,
@@ -99,7 +99,7 @@ def _validate_archive(archive_path, temp_dir):
                 raise ValueError("Định dạng hoặc phiên bản backup không được hỗ trợ.")
             db_out, style_out = Path(temp_dir) / "restore.sqlite3", Path(temp_dir) / "style_bible.md"
             media_out = Path(temp_dir) / "media"
-            audio_out = Path(temp_dir) / "audio"
+            audio_out = Path(temp_dir) / "audio_productions"
             db_out.write_bytes(z.read(DB_ARCHIVE_PATH))
             style_out.write_bytes(z.read(STYLE_ARCHIVE_PATH))
             media_manifest = manifest.get("media_files", {})
@@ -190,7 +190,7 @@ def restore_backup(archive_path, db_path, style_path, backup_dir=None):
                 for audio_file in staged_audio.rglob("*"):
                     if audio_file.is_file():
                         relative = audio_file.relative_to(staged_audio)
-                        target_audio = db_path.parent / relative
+                        target_audio = db_path.parent / "audio_productions" / relative
                         target_audio.parent.mkdir(parents=True, exist_ok=True)
                         if not target_audio.exists() or _sha256(target_audio) != _sha256(audio_file):
                             staged_target = target_audio.with_name(target_audio.name + ".restore-tmp")
