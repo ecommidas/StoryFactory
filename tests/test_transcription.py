@@ -29,7 +29,7 @@ def test_audio_storage_is_content_addressed_and_path_safe(tmp_path):
 
 
 def test_audio_storage_rejects_unsupported_or_oversized_files(tmp_path):
-    with pytest.raises(ValueError, match="định dạng"):
+    with pytest.raises(ValueError, match="Định dạng"):
         store_audio_file(tmp_path, 1, "story.txt", b"abc")
     with pytest.raises(ValueError, match="vượt giới hạn"):
         store_audio_file(tmp_path, 1, "voice.mp3", b"12345", max_bytes=4)
