@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import sqlite3
@@ -36,6 +37,28 @@ def connect():
         title TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '', content TEXT NOT NULL DEFAULT '',
         updated_at TEXT NOT NULL, UNIQUE(story_id, chapter_number),
         FOREIGN KEY(story_id) REFERENCES stories(id))""")
+    # Additive, idempotent schema migration. Existing project/story data is untouched.
+    conn.execute("""CREATE TABLE IF NOT EXISTS generation_records (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER,
+        story_id INTEGER,
+        chapter_number INTEGER,
+        task_type TEXT NOT NULL,
+        provider_id TEXT NOT NULL,
+        model_id TEXT NOT NULL,
+        model_version TEXT,
+        prompt_hash TEXT NOT NULL,
+        style_hash TEXT,
+        status TEXT NOT NULL,
+        duration_ms INTEGER NOT NULL DEFAULT 0,
+        error_message TEXT NOT NULL DEFAULT '',
+        metadata_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL,
+        FOREIGN KEY(project_id) REFERENCES projects(id),
+        FOREIGN KEY(story_id) REFERENCES stories(id))""")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_generation_records_story ON generation_records(story_id, id DESC)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_generation_records_created ON generation_records(created_at DESC)")
+    conn.execute("PRAGMA user_version = 2")
     conn.commit()
     return conn
 
@@ -145,6 +168,34 @@ def load_api_key():
         except OSError:
             pass
     return os.environ.get("GEMINI_API_KEY", "").strip()
+
+
+
+def record_generation(*, task_type, provider_id, model_id, prompt_hash, status,
+                      duration_ms=0, project_id=None, story_id=None, chapter_number=None,
+                      style_hash=None, model_version=None, error_message="", metadata=None):
+    """Persist safe generation telemetry; never store prompts or credentials."""
+    safe_error = str(error_message or "")[:1000]
+    safe_metadata = metadata if isinstance(metadata, dict) else {}
+    with connect() as conn:
+        cur = conn.execute("""INSERT INTO generation_records
+            (project_id,story_id,chapter_number,task_type,provider_id,model_id,model_version,
+             prompt_hash,style_hash,status,duration_ms,error_message,metadata_json,created_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (project_id, story_id, chapter_number, str(task_type), str(provider_id), str(model_id),
+             model_version, str(prompt_hash), style_hash, str(status), max(0, int(duration_ms)),
+             safe_error, json.dumps(safe_metadata, ensure_ascii=False), datetime.now(timezone.utc).isoformat()))
+        return int(cur.lastrowid)
+
+
+def list_generation_records(story_id=None, limit=100):
+    with connect() as conn:
+        if story_id is None:
+            rows = conn.execute("SELECT * FROM generation_records ORDER BY id DESC LIMIT ?", (int(limit),))
+        else:
+            rows = conn.execute("SELECT * FROM generation_records WHERE story_id=? ORDER BY id DESC LIMIT ?",
+                                (int(story_id), int(limit)))
+        return [dict(row) for row in rows]
 
 
 def diagnose(text):
