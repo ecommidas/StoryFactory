@@ -4,9 +4,10 @@ Story Factory integrates with TTS-Story through its local HTTP API. TTS-Story is
 
 ## 1. Install TTS-Story on Windows
 
-1. Follow the official project instructions at https://github.com/Xerophayze/TTS-Story.
-2. The upstream Windows repository provides `install-update.bat` and `setup.bat`. The setup uses Python 3.11 and creates its own `venv`; it does not use Story Factory's Python environment.
-3. Start TTS-Story and keep its default local service at `http://127.0.0.1:5000`.
+1. Install Git for Windows if it is not already available.
+2. Run `setup_tts_story.bat` from the Story Factory portable folder. It clones the upstream repository into `engines/tts-story` (ignored by Story Factory Git) and calls the upstream `setup.bat`.
+3. The upstream setup uses Python 3.11 and creates its own `venv`; it does not use Story Factory's Python environment. Initial installation can take a long time and download large dependencies.
+4. Start the service with `start_tts_story.bat`. Keep its default local service at `http://127.0.0.1:5000`.
 4. In TTS-Story, open Settings → Engines and install/configure one TTS engine. Choose a CPU-capable engine if this computer has no supported NVIDIA GPU. Kokoro and Pocket-TTS are examples documented by the upstream project; model downloads and their licenses are separate.
 5. Confirm that TTS-Story's local interface opens before connecting Story Factory.
 
@@ -59,3 +60,6 @@ Story Factory submits a job once and stores the returned job ID. Use **Cập nh�
 - Download and playback of the returned full audio file.
 - Request M4B packaging through the TTS-Story API.
 - The upstream app remains responsible for detailed chunk repair, voice auditions, voice libraries and chapter-level export management.
+
+
+The setup/launcher scripts are copied into the Windows Portable artifact. The TTS-Story source checkout, Python virtual environment, model files and caches remain outside the Story Factory EXE and are not uploaded as part of the Story Factory artifact.
