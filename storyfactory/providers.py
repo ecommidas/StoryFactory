@@ -22,17 +22,55 @@ PROVIDERS = {
     "ollama": {"label": "Ollama Local", "kind": "openai", "base_url": "http://localhost:11434/v1", "models": ["qwen3.5:9b"], "free_first": True},
 }
 
+
+def _load_legacy_keys():
+    if not KEYS_PATH.exists():
+        return {}
+    try:
+        payload = json.loads(KEYS_PATH.read_text(encoding="utf-8"))
+        return payload if isinstance(payload, dict) else {}
+    except (ValueError, OSError):
+        return {}
+
+
 def load_keys():
-    if KEYS_PATH.exists():
-        try:
-            return json.loads(KEYS_PATH.read_text(encoding="utf-8"))
-        except (ValueError, OSError):
-            return {}
-    return {}
+    """Load protected credentials first, retaining legacy JSON read compatibility."""
+    legacy = _load_legacy_keys()
+    keys = {}
+    for provider_id in PROVIDERS:
+        protected = get_secret(f"provider:{provider_id}")
+        value = protected or legacy.get(provider_id, "")
+        if isinstance(value, str) and value.strip():
+            keys[provider_id] = value.strip()
+    return keys
+
 
 def save_keys(keys):
-    KEYS_PATH.parent.mkdir(parents=True, exist_ok=True)
-    KEYS_PATH.write_text(json.dumps(keys, ensure_ascii=False, indent=2), encoding="utf-8")
+    """Persist every non-empty key to the OS credential store.
+
+    The legacy plaintext file is removed only after every credential write succeeds.
+    This makes interrupted migrations recoverable: the old file remains available.
+    """
+    if not isinstance(keys, dict):
+        raise TypeError("Cấu hình API key phải là dictionary.")
+    pending = {}
+    for provider_id in PROVIDERS:
+        value = keys.get(provider_id, "")
+        if value is None or not str(value).strip():
+            continue
+        pending[provider_id] = str(value).strip()
+
+    for provider_id, value in pending.items():
+        set_secret(f"provider:{provider_id}", value)
+
+    # Verify writes before deleting the legacy source.
+    for provider_id, value in pending.items():
+        if get_secret(f"provider:{provider_id}") != value:
+            raise RuntimeError(f"Không xác minh được API key của provider: {provider_id}")
+
+    if KEYS_PATH.exists():
+        KEYS_PATH.unlink()
+
 
 def generate(provider_id, model, prompt, api_key="", temperature=0.8, max_tokens=6000):
     if provider_id not in PROVIDERS:
