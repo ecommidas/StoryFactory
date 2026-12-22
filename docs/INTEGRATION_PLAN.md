@@ -8,8 +8,8 @@
 - [x] Route core writing operations through a user-selected provider/model.
 - [x] Pin analysis, outline and chapter writing to the project's Global Style snapshot.
 - [x] Move provider credentials to the OS credential store with legacy-key compatibility.
-- [ ] Add SQLite backup/restore and migration checks.
-- [ ] Protect API credentials and add database backup/migration checks.
+- [x] Add SQLite backup/restore and migration checks.
+- [x] Protect API credentials and add database backup/migration checks.
 
 ## Phase 1 — Writing engines
 - [ ] Confirm StoryForge license with maintainer; integrate as isolated optional engine.
@@ -22,7 +22,7 @@
 ## Phase 2 — Source intake
 - [ ] Import TXT, Markdown, DOCX, EPUB and PDF with extraction warnings.
 - [ ] Add URL metadata intake; do not bypass access controls or DRM.
-- [ ] Add audio transcription adapter and transcript review.
+- [x] Add optional local CPU / cloud audio transcription adapter and transcript review.
 - [ ] Add source provenance and rights/permission record.
 
 ## Phase 3 — Audio production
@@ -36,3 +36,12 @@
 - [ ] Portable folder persistence and backup/restore test.
 - [ ] GitHub Actions build, smoke test, artifact upload and tagged release.
 - [ ] Verify third-party code/model licenses and attribution notices.
+
+
+## Transcription Engine implementation notes
+
+- Audio originals are stored content-addressed under `data/sources/<project_id>/` and included in validated backups.
+- Local Faster-Whisper runs in an isolated optional virtual environment; it is not bundled into the portable EXE.
+- OpenAI Whisper API is an opt-in cloud path; the UI discloses upload and enforces the 25 MB API limit.
+- Transcript edits are saved to the source library and can be attached to the manuscript. Video audio extraction remains future work.
+- Setup guide: `docs/TRANSCRIPTION_ENGINE.md`.
