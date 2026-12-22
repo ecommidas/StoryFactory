@@ -181,7 +181,7 @@ with source_tab:
         st.markdown("### 1. Thêm nguồn vào dự án")
         with st.expander("Nhập file văn bản / phụ đề / audio / video", expanded=False):
             uploads = st.file_uploader(
-                "Chọn file văn bản (tối đa 5 MB) hoặc audio (tối đa 250 MB)",
+                "Văn bản/phụ đề: tối đa 5 MB · Audio: tối đa 250 MB · Video hiện chỉ nhận diện định dạng, chưa lưu/xử lý file gốc.",
                 type=["txt", "md", "markdown", "html", "htm", "srt", "vtt",
                       "mp3", "wav", "m4a", "aac", "flac", "ogg", "opus",
                       "mp4", "mov", "mkv", "webm"],
@@ -262,6 +262,10 @@ with source_tab:
                         "Engine chuyển giọng nói thành văn bản",
                         ["Local CPU · Faster-Whisper", "Cloud · OpenAI Whisper API"],
                         horizontal=True, key=f"transcription_engine_{source_id}")
+                    if engine_choice.startswith("Local"):
+                        local_python = APP_DIR / "engines" / "transcription" / ".venv" / "Scripts" / "python.exe"
+                        if not local_python.is_file():
+                            st.info("Chưa cài engine local. Đóng Story Factory và chạy setup_transcription_local.bat trong thư mục portable.")
                     language = st.text_input(
                         "Ngôn ngữ audio (mã ISO, để trống = tự nhận diện)",
                         value="vi", key=f"transcription_language_{source_id}")
@@ -335,7 +339,7 @@ with source_tab:
                         st.success("Đã đưa nội dung nguồn vào bản thảo đang chọn.")
                         st.rerun()
             elif source_doc["kind"] == "video":
-                st.info("Đã nhận diện định dạng video nhưng phiên bản này chưa trích xuất audio từ video. Hãy dùng file audio riêng (MP3/WAV/M4A...) để transcription.")
+                st.info("Phiên bản này chỉ nhận diện phần mở rộng video, chưa lưu file gốc hoặc trích xuất audio. Hãy dùng file audio riêng (MP3/WAV/M4A...) để transcription.")
             else:
                 st.info("URL đang được lưu dưới dạng tham chiếu. Chưa tự động tải hoặc trích xuất trang web.")
             if st.button("Xóa nguồn khỏi thư viện", key=f"delete_source_{source_id}"):
