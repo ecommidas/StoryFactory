@@ -710,6 +710,18 @@ with audio_tab:
                     if production["status"] == "completed" and production["job_id"]:
                         with st.expander("Chunk Review & Repair · Nghe thử và tạo lại từng đoạn", expanded=False):
                             st.caption("Tải metadata chunk từ TTS-Story, mở chế độ review, nghe từng đoạn và chỉ tạo lại đoạn cần sửa. Sau khi sửa, rebuild chapter/Full Story để cập nhật file audiobook.")
+                            rebuilt_full_path = meta.get("rebuilt_full_story_path", "")
+                            if rebuilt_full_path and (APP_DIR / "data" / rebuilt_full_path).is_file():
+                                rebuilt_full_file = APP_DIR / "data" / rebuilt_full_path
+                                st.audio(rebuilt_full_file.read_bytes(), format="audio/mpeg" if rebuilt_full_file.suffix.lower() == ".mp3" else f"audio/{rebuilt_full_file.suffix.lstrip('.')}")
+                                st.download_button("Tải lại Full Story đã rebuild", rebuilt_full_file.read_bytes(), file_name=rebuilt_full_file.name, key=f"tts_saved_rebuilt_full_{production['id']}")
+                            for saved_chapter_index, saved_path in (meta.get("rebuilt_chapters") or {}).items():
+                                saved_chapter_file = APP_DIR / "data" / saved_path
+                                if saved_chapter_file.is_file():
+                                    st.download_button(
+                                        f"Tải lại chapter {saved_chapter_index} đã rebuild",
+                                        saved_chapter_file.read_bytes(), file_name=saved_chapter_file.name,
+                                        key=f"tts_saved_rebuilt_chapter_{production['id']}_{saved_chapter_index}")
                             review_key = f"tts_chunk_review_{production['id']}"
                             review_state = st.session_state.get(review_key)
                             if st.button("Mở / tải lại danh sách chunks", key=f"tts_open_review_{production['id']}"):
