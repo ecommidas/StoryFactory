@@ -22,21 +22,34 @@ def setup_data(tmp_path, monkeypatch):
         "title": "Blueprint", "logline": "Logline", "core_premise": "Premise",
         "synopsis": "Synopsis", "chapter_beats": [{"number": 1, "title": "Start"}],
     }, "source-hash", "style-hash", "gemini", "model-x", "approved")
-    return db, style, project, story
+    media_rel = f"sources/{project}/audio-source.mp3"
+    media_file = db.parent / media_rel
+    media_file.parent.mkdir(parents=True, exist_ok=True)
+    media_file.write_bytes(b"source audio bytes")
+    core.add_source_document(project, {
+        "name": "audio-source.mp3", "kind": "audio", "text": "",
+        "sha256": "d" * 64, "byte_size": 18, "media_path": media_rel,
+    })
+    return db, style, project, story, media_file
 
 def test_backup_restore_round_trip_includes_generation_history_and_style(tmp_path, monkeypatch):
-    db, style, project, story = setup_data(tmp_path, monkeypatch)
+    db, style, project, story, media_file = setup_data(tmp_path, monkeypatch)
     archive = backup.create_backup(db, style, tmp_path / "backups")
     with zipfile.ZipFile(archive) as z:
-        assert set(z.namelist()) == {backup.DB_ARCHIVE_PATH, backup.STYLE_ARCHIVE_PATH, backup.MANIFEST_PATH}
+        assert {backup.DB_ARCHIVE_PATH, backup.STYLE_ARCHIVE_PATH, backup.MANIFEST_PATH}.issubset(set(z.namelist()))
+        assert any(n.startswith("media/sources/") for n in z.namelist())
         assert not any("key" in n.lower() or "provider_keys" in n for n in z.namelist())
     core.save_chapter(story, 1, "Changed", "Changed", "Changed body")
     style.write_text("Changed style", encoding="utf-8")
+    media_file.unlink()
     safety = backup.restore_backup(archive, db, style, tmp_path / "backups")
     assert safety.exists()
     assert core.list_chapters(story)[0]["content"] == "Chapter body"
     assert len(core.list_generation_records(story)) == 1
-    assert core.list_source_documents(project)[0]["text_content"] == "Source content"
+    source_docs = core.list_source_documents(project)
+    assert any(d["text_content"] == "Source content" for d in source_docs)
+    assert any(d["media_path"] for d in source_docs if d["kind"] == "audio")
+    assert media_file.read_bytes() == b"source audio bytes"
     assert core.get_story_blueprint(story)["status"] == "approved"
     assert style.read_text(encoding="utf-8") == "Original global style"
     with sqlite3.connect(db) as conn:
