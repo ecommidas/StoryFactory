@@ -53,7 +53,9 @@ def test_tts_client_adds_api_key_and_queues_multispeaker_job(monkeypatch):
             return Response()
 
     client = TTSStoryClient("http://127.0.0.1:5000", "secret")
+    session_headers = dict(client.session.headers)
     client.session = Session()
+    client.session.headers.update(session_headers)
     result = client.generate(
         "[narrator]Hello[/narrator][alice]Hi[/alice]",
         "kokoro",

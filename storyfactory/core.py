@@ -426,7 +426,7 @@ def list_transcription_records(source_document_id):
 
 
 def create_audio_production(story_id, engine_id, service_url, job_id="", status="queued",
-                            output_format="mp3", metadata=None):
+                            output_format="mp3", output_path="", metadata=None):
     if status not in {"queued", "running", "completed", "error", "cancelled"}:
         raise ValueError("Trạng thái audio production không hợp lệ.")
     now = datetime.now(timezone.utc).isoformat()
@@ -434,10 +434,10 @@ def create_audio_production(story_id, engine_id, service_url, job_id="", status=
         if not conn.execute("SELECT id FROM stories WHERE id=?", (int(story_id),)).fetchone():
             raise ValueError("Không tìm thấy bản thảo.")
         cur = conn.execute("""INSERT INTO audio_productions
-            (story_id,engine_id,service_url,job_id,status,output_format,metadata_json,created_at,updated_at)
-            VALUES (?,?,?,?,?,?,?,?,?)""",
+            (story_id,engine_id,service_url,job_id,status,output_format,output_path,metadata_json,created_at,updated_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?)""",
             (int(story_id), str(engine_id), str(service_url), str(job_id), status,
-             str(output_format), json.dumps(metadata or {}, ensure_ascii=False), now, now))
+             str(output_format), str(output_path or ""), json.dumps(metadata or {}, ensure_ascii=False), now, now))
         return int(cur.lastrowid)
 
 
