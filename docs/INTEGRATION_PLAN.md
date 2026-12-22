@@ -4,14 +4,19 @@
 - [x] Audit existing repository and current Windows build workflow.
 - [x] Identify engine runtime separation requirement.
 - [x] Record license blockers and current feature gaps.
-- [ ] Add adapter contracts, engine status UI, and integration tests.
+- [x] Add adapter contracts, engine status UI, and integration tests.
+- [x] Route core writing operations through a user-selected provider/model.
+- [x] Pin analysis, outline and chapter writing to the project's Global Style snapshot.
+- [x] Move provider credentials to the OS credential store with legacy-key compatibility.
+- [ ] Add SQLite backup/restore and migration checks.
 - [ ] Protect API credentials and add database backup/migration checks.
 
 ## Phase 1 — Writing engines
 - [ ] Confirm StoryForge license with maintainer; integrate as isolated optional engine.
 - [ ] Confirm StoryCraft license with maintainer; integrate as isolated optional engine.
 - [ ] Normalize both engines to a shared job request/result schema.
-- [ ] Add provider/model routing per task and immutable project style snapshots.
+- [x] Add provider/model routing for writing tasks and immutable project style snapshots.
+- [ ] Persist model/provider/version, prompt and style hashes on every generated artifact.
 - [ ] Persist benchmark inputs, outputs, versions, latency and cost when available.
 
 ## Phase 2 — Source intake
