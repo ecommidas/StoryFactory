@@ -56,7 +56,7 @@ def test_backup_restore_round_trip_includes_generation_history_and_style(tmp_pat
         assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
 
 def test_invalid_archive_does_not_modify_data_or_create_safety_backup(tmp_path, monkeypatch):
-    db, style, project, story = setup_data(tmp_path, monkeypatch)
+    db, style, project, story, media_file = setup_data(tmp_path, monkeypatch)
     bad = tmp_path / "bad.zip"; bad.write_bytes(b"not a zip")
     with pytest.raises(ValueError):
         backup.restore_backup(bad, db, style, tmp_path / "backups")
@@ -66,7 +66,7 @@ def test_invalid_archive_does_not_modify_data_or_create_safety_backup(tmp_path, 
     assert not (tmp_path / "backups").exists()
 
 def test_tampered_backup_rejected_before_active_files_change(tmp_path, monkeypatch):
-    db, style, project, story = setup_data(tmp_path, monkeypatch)
+    db, style, project, story, media_file = setup_data(tmp_path, monkeypatch)
     good = backup.create_backup(db, style, tmp_path / "backups")
     tampered = tmp_path / "tampered.zip"
     with zipfile.ZipFile(good) as src, zipfile.ZipFile(tampered, "w") as dst:
