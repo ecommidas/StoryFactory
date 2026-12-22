@@ -75,6 +75,9 @@ def create_backup(db_path, style_path, backup_dir=None, media_dir=None, audio_di
             for archive_name in media_files:
                 source_file = media_dir.parent / archive_name.removeprefix("media/")
                 z.write(source_file, archive_name)
+            for archive_name in audio_files:
+                source_file = audio_dir / archive_name.removeprefix(AUDIO_ARCHIVE_PREFIX)
+                z.write(source_file, archive_name)
             z.writestr(MANIFEST_PATH, json.dumps(manifest, ensure_ascii=False, indent=2))
     return target
 
@@ -119,6 +122,23 @@ def _validate_archive(archive_path, temp_dir):
                 target.write_bytes(z.read(archive_name))
                 if _sha256(target) != expected_hash:
                     raise ValueError("Media trong backup không khớp checksum.")
+            audio_manifest = manifest.get("audio_files", {})
+            if not isinstance(audio_manifest, dict):
+                raise ValueError("Manifest audio không hợp lệ.")
+            archived_audio = {n for n in names if n.startswith("audio/")}
+            if archived_audio != set(audio_manifest):
+                raise ValueError("Danh sách audio trong backup không khớp manifest.")
+            for archive_name, expected_hash in audio_manifest.items():
+                if not archive_name.startswith(AUDIO_ARCHIVE_PREFIX):
+                    raise ValueError("Backup chứa audio ngoài thư mục audio/productions.")
+                relative = archive_name.removeprefix(AUDIO_ARCHIVE_PREFIX)
+                target = (audio_out / relative).resolve()
+                if audio_out.resolve() not in target.parents:
+                    raise ValueError("Đường dẫn audio trong backup không an toàn.")
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(z.read(archive_name))
+                if _sha256(target) != expected_hash:
+                    raise ValueError("Audio trong backup không khớp checksum.")
     except (zipfile.BadZipFile, KeyError, json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise ValueError("File backup không hợp lệ hoặc bị hỏng.") from exc
     if _sha256(db_out) != manifest.get("database_sha256"):
