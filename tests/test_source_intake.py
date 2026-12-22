@@ -4,28 +4,34 @@ from storyfactory.source_intake import (
 
 
 def test_import_utf8_text_and_hash():
-    item = inspect_source_file("chapter.txt", "Xin chào\\n\\nThế giới".encode())
+    item = inspect_source_file("chapter.txt", "Xin chào\n\nThế giới".encode())
     assert item.kind == "text"
-    assert item.text == "Xin chào\\n\\nThế giới"
+    assert item.text == "Xin chào\n\nThế giới"
     assert len(item.sha256) == 64
 
 
 def test_html_removes_scripts_and_extracts_paragraphs():
     item = inspect_source_file("source.html", b"<h1>Title</h1><script>bad()</script><p>Hello</p>")
-    assert item.text == "Title\\nHello"
+    assert item.text == "Title\nHello"
     assert "bad" not in item.text
 
 
 def test_subtitle_removes_timestamps_and_sequence_numbers():
-    data = b"1\\n00:00:01,000 --> 00:00:02,000\\nXin chao\\n\\n2\\n00:00:03,000 --> 00:00:04,000\\nTam biet"
+    data = b"1\n00:00:01,000 --> 00:00:02,000\nXin chao\n\n2\n00:00:03,000 --> 00:00:04,000\nTam biet"
     item = inspect_source_file("captions.srt", data)
     assert item.kind == "subtitle"
-    assert item.text == "Xin chao\\nTam biet"
+    assert item.text == "Xin chao\nTam biet"
 
 
 def test_audio_is_registered_without_fake_transcription():
     item = inspect_source_file("voice.mp3", b"fake audio bytes")
     assert item.kind == "audio"
+    assert item.text == ""
+
+
+def test_video_is_registered_without_fake_transcription():
+    item = inspect_source_file("clip.mp4", b"fake video bytes")
+    assert item.kind == "video"
     assert item.text == ""
 
 
@@ -49,4 +55,9 @@ def test_url_reference_requires_http_and_rejects_credentials():
 
 
 def test_normalize_text_removes_nulls_and_excess_spaces():
-    assert normalize_text(" A   B\\x00\\n\\n\\n C ") == "A B\\n\\nC"
+    assert normalize_text(" A   B\x00\n\n\n C ") == "A B\n\nC"
+
+
+def test_windows_path_is_reduced_to_safe_filename():
+    item = inspect_source_file(r"C:\\imports\\chapter.txt", b"chapter")
+    assert item.name == "chapter.txt"
