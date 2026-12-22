@@ -28,6 +28,12 @@ class EngineRegistry:
             "capabilities": ("multi_voice_tts", "chunk_repair", "mp3_export", "m4b_export"),
             "repository": "https://github.com/Xerophayze/TTS-Story",
         },
+        "transcription": {
+            "display_name": "Local Transcription · Faster-Whisper",
+            "directory": "transcription",
+            "capabilities": ("audio_transcription", "cpu_int8", "segment_timestamps"),
+            "repository": "https://github.com/SYSTRAN/faster-whisper",
+        },
     }
 
     def __init__(self, engines_root: str | Path):
