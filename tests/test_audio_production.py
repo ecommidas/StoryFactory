@@ -289,12 +289,14 @@ def test_chunk_audio_fetch_requires_same_job_static_audio_path():
             self.closed = True
 
     response = Response()
-    def fake_static(path):
+    def fake_static(path, *, stream=False):
         captured["path"] = path
+        captured["stream"] = stream
         return response
     client._request_static = fake_static
     assert client.fetch_chunk_audio("job-1", "/static/audio/job-1/chunks/1.mp3") == b"mp3-data"
     assert captured["path"] == "/static/audio/job-1/chunks/1.mp3"
+    assert captured["stream"] is False
     assert response.closed
     with pytest.raises(ValueError, match="đường dẫn"):
         client.fetch_chunk_audio("job-1", "/static/audio/job-2/chunks/1.mp3")
