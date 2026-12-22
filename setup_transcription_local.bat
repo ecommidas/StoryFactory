@@ -24,5 +24,6 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
+echo {"version":"1.0","engine":"faster-whisper"}> "engines\transcription\.storyfactory-engine.json"
 echo Local transcription engine installed. The model downloads on first transcription.
 pause
