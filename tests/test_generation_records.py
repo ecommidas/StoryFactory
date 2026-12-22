@@ -17,7 +17,7 @@ def test_schema_migration_is_idempotent_and_preserves_old_data(tmp_path, monkeyp
     with core.connect() as conn:
         conn.execute("INSERT INTO generation_records (task_type,provider_id,model_id,prompt_hash,status,created_at) VALUES ('old','x','m','h','success','now')")
     with core.connect() as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
         assert conn.execute("SELECT COUNT(*) FROM projects WHERE id=?", (project_id,)).fetchone()[0] == 1
         assert conn.execute("SELECT COUNT(*) FROM stories WHERE id=?", (story_id,)).fetchone()[0] == 1
         assert conn.execute("SELECT COUNT(*) FROM generation_records").fetchone()[0] == 1
@@ -63,3 +63,24 @@ def test_writer_logs_success_and_failure_without_prompt_storage(tmp_path, monkey
     assert failure["status"] == "error"
     assert "provider offline" in failure["error_message"]
     assert "another private prompt" not in str(failure)
+
+
+def test_source_library_is_project_scoped_deduplicated_and_editable(tmp_path, monkeypatch):
+    project_id, _ = _isolated_db(tmp_path, monkeypatch)
+    other_project = core.create_project("Other", "Mystery", "Other premise")
+    document = {
+        "name": "chapter.txt", "kind": "text", "text": "Chapter text",
+        "sha256": "a" * 64, "byte_size": 12,
+    }
+    source_id, created = core.add_source_document(project_id, document)
+    assert created is True
+    duplicate_id, duplicate_created = core.add_source_document(project_id, document)
+    assert duplicate_id == source_id and duplicate_created is False
+    other_id, other_created = core.add_source_document(other_project, document)
+    assert other_created is True and other_id != source_id
+    assert len(core.list_source_documents(project_id)) == 1
+    assert core.get_source_document(source_id)["text_content"] == "Chapter text"
+    assert core.update_source_document_text(source_id, "Edited text") is True
+    assert core.get_source_document(source_id)["text_content"] == "Edited text"
+    assert core.delete_source_document(source_id) is True
+    assert core.get_source_document(source_id) is None
