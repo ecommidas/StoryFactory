@@ -19,4 +19,5 @@ def test_registry_reads_engine_metadata(tmp_path):
         json.dumps({"version": "0.10"}), encoding="utf-8"
     )
     status = EngineRegistry(tmp_path / "engines").health("storyforge")
-    assert status["installed"] if isinstance(status, dict) else status.installed
+    assert status.installed is True
+    assert status.version == "0.10"
