@@ -191,6 +191,7 @@ def restore_backup(archive_path, db_path, style_path, backup_dir=None):
         if had_style:
             shutil.copy2(style_path, rollback_style)
         style_stage = style_path.with_name(style_path.name + ".restore-tmp")
+        audio_rollback = []
         try:
             shutil.copy2(staged_style, style_stage)
             os.replace(style_stage, style_path)
@@ -213,9 +214,18 @@ def restore_backup(archive_path, db_path, style_path, backup_dir=None):
                         target_audio = db_path.parent / "audio_productions" / relative
                         target_audio.parent.mkdir(parents=True, exist_ok=True)
                         if not target_audio.exists() or _sha256(target_audio) != _sha256(audio_file):
+                            rollback_copy = None
+                            if target_audio.exists():
+                                rollback_copy = temp / "audio_rollback" / relative
+                                rollback_copy.parent.mkdir(parents=True, exist_ok=True)
+                                shutil.copy2(target_audio, rollback_copy)
+                            audio_rollback.append((target_audio, rollback_copy))
                             staged_target = target_audio.with_name(target_audio.name + ".restore-tmp")
-                            shutil.copy2(audio_file, staged_target)
-                            os.replace(staged_target, target_audio)
+                            try:
+                                shutil.copy2(audio_file, staged_target)
+                                os.replace(staged_target, target_audio)
+                            finally:
+                                staged_target.unlink(missing_ok=True)
             _restore_database_snapshot(staged_db, db_path)
         except Exception:
             style_stage.unlink(missing_ok=True)
@@ -229,5 +239,13 @@ def restore_backup(archive_path, db_path, style_path, backup_dir=None):
                 _restore_database_snapshot(rollback_db, db_path)
             else:
                 db_path.unlink(missing_ok=True)
+            for target_audio, rollback_copy in reversed(audio_rollback):
+                if rollback_copy and rollback_copy.exists():
+                    target_audio.parent.mkdir(parents=True, exist_ok=True)
+                    rollback_stage = target_audio.with_name(target_audio.name + ".rollback-tmp")
+                    shutil.copy2(rollback_copy, rollback_stage)
+                    os.replace(rollback_stage, target_audio)
+                else:
+                    target_audio.unlink(missing_ok=True)
             raise
     return safety_backup
