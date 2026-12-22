@@ -328,6 +328,7 @@ def update_source_document_text(source_id, text_content):
 
 def delete_source_document(source_id):
     with connect() as conn:
+        conn.execute("DELETE FROM transcription_records WHERE source_document_id=?", (int(source_id),))
         cur = conn.execute("DELETE FROM source_documents WHERE id=?", (int(source_id),))
         return cur.rowcount > 0
 
