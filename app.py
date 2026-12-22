@@ -5,7 +5,7 @@ from storyfactory.core import (
     create_project, create_story, get_project, get_story, list_chapters, list_projects,
     list_stories, load_api_key, load_style, save_api_key, save_chapter,
     update_story_analysis, update_story_outline, update_story_source,
-    save_benchmark_run, list_benchmark_runs,
+    save_benchmark_run, list_benchmark_runs, list_generation_records,
 )
 from storyfactory.writer import analyze_source, create_short_version, generate_outline, summarize_chapter, write_chapter
 from storyfactory.providers import PROVIDERS, load_keys, save_keys
@@ -145,7 +145,7 @@ with source_tab:
         if st.button("Phân tích nguồn bằng AI", type="primary", disabled=not writer_ready):
             try:
                 update_story_source(story_id, source_text)
-                result = analyze_source(source_text, story["mode"], project_style, writer_api_key, model=writer_model, provider_id=writer_provider)
+                result = analyze_source(source_text, story["mode"], project_style, writer_api_key, model=writer_model, provider_id=writer_provider, generation_context={"project_id": project["id"], "story_id": story_id, "style_hash": project["style_hash"]})
                 update_story_analysis(story_id, result)
                 st.success("Phân tích hoàn tất.")
                 st.rerun()
@@ -160,7 +160,7 @@ with source_tab:
         if st.button("Tạo outline bằng AI", type="primary", disabled=not writer_ready):
             try:
                 outline = generate_outline(premise, project["genre"], story["mode"], story["source_analysis"],
-                                           project_style, writer_api_key, model=writer_model, chapter_count=count, provider_id=writer_provider)
+                                           project_style, writer_api_key, model=writer_model, chapter_count=count, provider_id=writer_provider, generation_context={"project_id": project["id"], "story_id": story_id, "style_hash": project["style_hash"]})
                 update_story_outline(story_id, json.dumps(outline, ensure_ascii=False), outline["title"])
                 st.success("Đã tạo outline.")
                 st.rerun()
@@ -202,8 +202,8 @@ with manuscript_tab:
             if st.button("Viết chương bằng AI", type="primary", disabled=not writer_ready):
                 try:
                     previous = [saved[n]["summary"] for n in sorted(saved) if n < number]
-                    content = write_chapter(outline, number, previous, project_style, writer_api_key, model=writer_model, target_words=int(target), provider_id=writer_provider)
-                    summary = summarize_chapter(content, writer_api_key, model=writer_model, provider_id=writer_provider)
+                    content = write_chapter(outline, number, previous, project_style, writer_api_key, model=writer_model, target_words=int(target), provider_id=writer_provider, generation_context={"project_id": project["id"], "story_id": story_id, "chapter_number": number, "style_hash": project["style_hash"]})
+                    summary = summarize_chapter(content, writer_api_key, model=writer_model, provider_id=writer_provider, generation_context={"project_id": project["id"], "story_id": story_id, "chapter_number": number, "style_hash": project["style_hash"]})
                     spec = next(c for c in outline["chapters"] if int(c["number"]) == number)
                     save_chapter(story_id, number, spec["title"], summary, content)
                     st.success(f"Đã lưu chương {number}.")
@@ -212,6 +212,16 @@ with manuscript_tab:
                     st.error(f"Viết chương thất bại: {exc}")
             if number in saved:
                 st.markdown(saved[number]["content"])
+            with st.expander("Lịch sử AI của bản thảo"):
+                history = list_generation_records(story_id=story_id, limit=50)
+                if history:
+                    st.dataframe([{"Thời điểm": r["created_at"], "Tác vụ": r["task_type"],
+                        "Provider": r["provider_id"], "Model": r["model_id"],
+                        "Trạng thái": r["status"], "Thời gian (ms)": r["duration_ms"],
+                        "Prompt SHA-256": r["prompt_hash"][:12], "Style SHA-256": (r["style_hash"] or "")[:12],
+                        "Lỗi": r["error_message"]} for r in history], use_container_width=True, hide_index=True)
+                else:
+                    st.caption("Chưa có lượt gọi AI được ghi nhận cho bản thảo này.")
             if chapters:
                 st.progress(len(chapters) / len(outline["chapters"]))
                 st.caption(f"Đã viết {len(chapters)}/{len(outline['chapters'])} chương.")
@@ -219,7 +229,7 @@ with manuscript_tab:
                 st.download_button("Tải bản Full (.md)", full, file_name=f"story-{story_id}-full.md")
                 if st.button("Rút gọn bản Full thành Short (<10 phút) bằng AI", type="primary", disabled=not writer_ready):
                     try:
-                        st.session_state[f"short_{story_id}"] = create_short_version(full, writer_api_key, model=writer_model, provider_id=writer_provider)
+                        st.session_state[f"short_{story_id}"] = create_short_version(full, writer_api_key, model=writer_model, provider_id=writer_provider, generation_context={"project_id": project["id"], "story_id": story_id, "style_hash": project["style_hash"]})
                     except Exception as exc:
                         st.error(f"Rút gọn thất bại: {exc}")
                 short = st.session_state.get(f"short_{story_id}")
