@@ -26,8 +26,8 @@
 - [ ] Add source provenance and rights/permission record.
 
 ## Phase 3 — Audio production
-- [ ] Integrate TTS-Story using its Apache-2.0 project license, preserving upstream notices.
-- [ ] Install local TTS engines only when requested; keep model weights out of the base EXE.
+- [x] Integrate TTS-Story through its documented HTTP API; keep upstream app code in a separate installation (Apache-2.0).
+- [x] Keep TTS engines/model weights outside the base EXE; connect to separately installed TTS-Story.\n- [x] Add multi-speaker voice assignment, chapter splitting, job tracking, full audio download and M4B request controls.
 - [ ] Add CPU-friendly defaults and optional cloud TTS.
 - [ ] Add per-chunk retry, preview, chapter stitching, MP3/M4B export and duration checks.
 
@@ -45,3 +45,14 @@
 - OpenAI Whisper API is an opt-in cloud path; the UI discloses upload and enforces the 25 MB API limit.
 - Transcript edits are saved to the source library and can be attached to the manuscript. Video audio extraction remains future work.
 - Setup guide: `docs/TRANSCRIPTION_ENGINE.md`.
+
+
+## Audio Production implementation notes
+
+- Story Factory submits and tracks TTS-Story jobs through its documented local HTTP API; the upstream application is not vendored or embedded.
+- The TTS-Story network API key is stored through the OS credential manager; remote non-loopback HTTP is rejected in favor of HTTPS.
+- Manuscript chapters are converted to plain chapter headings. Multi-speaker tags and voice assignments remain editable before submission.
+- Generated audio is stored under `data/audio_productions/` and included in checksum-validated Story Factory backups.
+- Upstream TTS-Story code is Apache-2.0, while TTS models, weights, voices, and provider services retain separate licenses/terms.
+- Setup and use: `docs/AUDIO_PRODUCTION.md`.
+- Remaining: direct chapter-by-chapter download/review, per-chunk repair from the upstream API, M4B progress UI, and a full end-to-end synthesis test with a configured real TTS engine.
