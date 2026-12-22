@@ -1,5 +1,7 @@
 import json
+from pathlib import Path
 import streamlit as st
+from storyfactory.backup import create_backup, restore_backup
 
 from storyfactory.core import (
     create_project, create_story, get_project, get_story, list_chapters, list_projects,
@@ -19,6 +21,34 @@ st.caption("AI Story Production · Tiếng Việt · Global Style Engine v1.0")
 style, style_hash = load_style()
 
 with st.sidebar:
+    st.header("Backup & Restore")
+    backup_dir = APP_DIR / "data" / "backups"
+    if st.button("Tạo backup ngay", use_container_width=True):
+        try:
+            backup_file = create_backup(APP_DIR / "data" / "storyfactory.sqlite3", APP_DIR / "config" / "global_style" / "style_bible.md", backup_dir)
+            st.success(f"Đã tạo backup: {backup_file.name}")
+            st.session_state["latest_backup_path"] = str(backup_file)
+        except Exception as exc:
+            st.error(f"Backup thất bại: {exc}")
+    latest_backup = st.session_state.get("latest_backup_path")
+    if latest_backup and Path(latest_backup).is_file():
+        st.download_button("Tải backup ZIP", data=Path(latest_backup).read_bytes(), file_name=Path(latest_backup).name, mime="application/zip", use_container_width=True)
+    restore_upload = st.file_uploader("Chọn file backup để khôi phục", type=["zip"], key="restore_backup_upload")
+    if restore_upload is not None:
+        st.warning("Khôi phục sẽ thay thế dữ liệu dự án hiện tại. Hệ thống tự tạo backup an toàn trước khi thay thế.")
+        if st.button("Xác nhận khôi phục", type="secondary", use_container_width=True):
+            temp_restore = APP_DIR / "data" / "restore-upload.zip"
+            temp_restore.parent.mkdir(parents=True, exist_ok=True)
+            temp_restore.write_bytes(restore_upload.getvalue())
+            try:
+                safety = restore_backup(temp_restore, APP_DIR / "data" / "storyfactory.sqlite3", APP_DIR / "config" / "global_style" / "style_bible.md", backup_dir)
+                temp_restore.unlink(missing_ok=True)
+                st.success(f"Khôi phục thành công. Backup trạng thái trước khôi phục: {safety.name}")
+                st.rerun()
+            except Exception as exc:
+                temp_restore.unlink(missing_ok=True)
+                st.error(f"Không thể khôi phục: {exc}")
+    st.divider()
     st.header("AI Provider")
     api_key = st.text_input("Gemini API Key", value=load_api_key(), type="password")
     if st.button("Lưu API Key", use_container_width=True):
