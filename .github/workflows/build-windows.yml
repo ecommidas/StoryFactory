@@ -30,7 +30,7 @@ jobs:
           pip install pyinstaller pytest
       - name: Compile and test
         run: |
-          python -m compileall -q app.py launcher.py storyfactory tests
+          python -m compileall -q app.py launcher.py storyfactory engines tests
           pytest -q
       - name: Build EXE
         shell: pwsh
