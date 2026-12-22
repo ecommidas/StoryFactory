@@ -1,9 +1,12 @@
 import hashlib
 import json
+import time
 from pathlib import Path
 import streamlit as st
 from storyfactory.backup import create_backup, restore_backup
 from storyfactory.source_intake import inspect_source_file, create_url_reference
+from storyfactory.media_storage import store_audio_file, resolve_media_path
+from storyfactory.transcription import FasterWhisperAdapter, OpenAIWhisperAdapter
 
 from storyfactory.core import (
     create_project, create_story, get_project, get_story, list_chapters, list_projects,
@@ -13,6 +16,8 @@ from storyfactory.core import (
     add_source_document, list_source_documents, get_source_document,
     update_source_document_text, delete_source_document,
     save_story_blueprint, get_story_blueprint,
+    create_transcription_record, finish_transcription_record, fail_transcription_record,
+    list_transcription_records,
 )
 from storyfactory.writer import analyze_source, analyze_story_blueprint, create_short_version, generate_outline, summarize_chapter, write_chapter
 from storyfactory.providers import PROVIDERS, load_keys, save_keys
@@ -185,7 +190,11 @@ with source_tab:
                 added, duplicates, errors = 0, 0, []
                 for uploaded in uploads:
                     try:
-                        doc = inspect_source_file(uploaded.name, uploaded.getvalue()).to_dict()
+                        raw_file = uploaded.getvalue()
+                        doc = inspect_source_file(uploaded.name, raw_file).to_dict()
+                        if doc["kind"] == "audio":
+                            doc["media_path"] = store_audio_file(
+                                APP_DIR / "data", project["id"], uploaded.name, raw_file, doc["sha256"])
                         _, created = add_source_document(project["id"], doc)
                         added += int(created)
                         duplicates += int(not created)
@@ -258,8 +267,78 @@ with source_tab:
                         update_story_source(story_id, edited_source)
                         st.success("Đã đưa nội dung nguồn vào bản thảo đang chọn.")
                         st.rerun()
-            elif source_doc["kind"] in {"audio", "video"}:
-                st.info("Đã ghi nhận file media. Cần triển khai Transcription Engine để tạo transcript; hiện chưa có nội dung văn bản.")
+            elif source_doc["kind"] == "audio":
+                st.markdown("#### Chuyển audio thành transcript")
+                media_path_value = source_doc.get("media_path", "")
+                if not media_path_value:
+                    st.warning("Nguồn audio cũ chưa có file media lưu cục bộ. Hãy nhập lại file audio để sử dụng Transcription Engine.")
+                else:
+                    st.caption("File audio được lưu cục bộ. Local CPU không gửi file ra ngoài; OpenAI Whisper sẽ tải audio lên dịch vụ OpenAI.")
+                    engine_choice = st.radio(
+                        "Engine chuyển giọng nói thành văn bản",
+                        ["Local CPU · Faster-Whisper", "Cloud · OpenAI Whisper API"],
+                        horizontal=True, key=f"transcription_engine_{source_id}")
+                    language = st.text_input(
+                        "Ngôn ngữ audio (mã ISO, để trống = tự nhận diện)",
+                        value="vi", key=f"transcription_language_{source_id}")
+                    local_model = st.selectbox(
+                        "Model local", ["base", "small", "medium"],
+                        index=1, key=f"local_whisper_model_{source_id}")
+                    cloud_key = keys.get("openai", "")
+                    cloud_disabled = engine_choice.startswith("Cloud") and not cloud_key.strip()
+                    if cloud_disabled:
+                        st.warning("Cần cấu hình OpenAI API Key trong sidebar để dùng Cloud Whisper.")
+                    if st.button(
+                        "Bắt đầu transcription",
+                        type="primary",
+                        disabled=cloud_disabled,
+                        key=f"transcribe_source_{source_id}"):
+                        engine_id = "openai" if engine_choice.startswith("Cloud") else "faster-whisper"
+                        model_id = "whisper-1" if engine_id == "openai" else local_model
+                        record_id = create_transcription_record(
+                            source_id, engine_id, model_id, language.strip())
+                        started = time.perf_counter()
+                        try:
+                            audio_path = resolve_media_path(APP_DIR / "data", media_path_value)
+                            adapter = (OpenAIWhisperAdapter(cloud_key) if engine_id == "openai"
+                                       else FasterWhisperAdapter(model_id=local_model, device="cpu", compute_type="int8"))
+                            result = adapter.transcribe(audio_path, language.strip() or None)
+                            elapsed = int((time.perf_counter() - started) * 1000)
+                            finish_transcription_record(record_id, result, elapsed)
+                            update_source_document_text(source_id, result.text)
+                            st.success(f"Transcription hoàn tất · {result.language or 'không rõ ngôn ngữ'} · {result.duration_seconds:.1f}s audio.")
+                            st.rerun()
+                        except Exception as exc:
+                            elapsed = int((time.perf_counter() - started) * 1000)
+                            fail_transcription_record(record_id, str(exc), elapsed)
+                            st.error(f"Transcription thất bại: {exc}")
+                    transcription_history = list_transcription_records(source_id)
+                    if transcription_history:
+                        st.markdown("##### Lịch sử transcription")
+                        for item in transcription_history[:5]:
+                            label = f"#{item['id']} · {item['engine_id']} / {item['model_id']} · {item['status']}"
+                            with st.expander(label, expanded=(item["status"] == "success" and not source_doc["text_content"])):
+                                if item["status"] == "success":
+                                    transcript_edit = st.text_area(
+                                        "Transcript (có thể chỉnh sửa)",
+                                        value=item["transcript_text"], height=220,
+                                        key=f"transcript_edit_{item['id']}")
+                                    left, right = st.columns(2)
+                                    with left:
+                                        if st.button("Lưu transcript", key=f"save_transcript_{item['id']}"):
+                                            update_source_document_text(source_id, transcript_edit)
+                                            st.success("Đã lưu transcript vào thư viện nguồn.")
+                                            st.rerun()
+                                    with right:
+                                        if st.button("Đưa transcript vào bản thảo", type="primary", key=f"attach_transcript_{item['id']}"):
+                                            update_story_source(story_id, transcript_edit)
+                                            st.success("Đã đưa transcript vào bản thảo.")
+                                            st.rerun()
+                                    st.caption(f"Ngôn ngữ: {item['language'] or 'không rõ'} · Thời lượng: {item['duration_seconds']:.1f}s · Xử lý: {item['processing_ms']} ms")
+                                else:
+                                    st.error(item["error_message"] or "Transcription chưa hoàn tất.")
+            elif source_doc["kind"] == "video":
+                st.info("Đã nhận diện định dạng video nhưng phiên bản này chưa trích xuất audio từ video. Hãy dùng file audio riêng (MP3/WAV/M4A...) để transcription.")
             else:
                 st.info("URL đang được lưu dưới dạng tham chiếu. Chưa tự động tải hoặc trích xuất trang web.")
             if st.button("Xóa nguồn khỏi thư viện", key=f"delete_source_{source_id}"):
