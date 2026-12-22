@@ -21,11 +21,16 @@ def _sqlite_snapshot(source, destination):
     source, destination = Path(source), Path(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
     if source.exists():
-        with sqlite3.connect(str(source)) as src, sqlite3.connect(str(destination)) as dst:
+        src = sqlite3.connect(str(source))
+        dst = sqlite3.connect(str(destination))
+        try:
             src.backup(dst)
+        finally:
+            dst.close()
+            src.close()
     else:
-        with sqlite3.connect(str(destination)):
-            pass
+        empty = sqlite3.connect(str(destination))
+        empty.close()
 
 def create_backup(db_path, style_path, backup_dir=None):
     """Create a consistent SQLite snapshot and Global Style copy, never API keys."""
