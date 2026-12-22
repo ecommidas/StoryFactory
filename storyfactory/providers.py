@@ -4,6 +4,8 @@ import json
 import os
 from pathlib import Path
 
+from storyfactory.secrets import delete_secret, get_secret, set_secret
+
 APP_DIR = Path(os.environ.get("STORY_FACTORY_HOME", Path(__file__).resolve().parents[1]))
 KEYS_PATH = APP_DIR / "data" / "provider_keys.json"
 
