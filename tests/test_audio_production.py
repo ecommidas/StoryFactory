@@ -139,5 +139,5 @@ def test_audio_production_records_are_project_scoped_and_updateable(tmp_path, mo
     assert rows[0]["job_id"] == "job-1"
     assert rows[0]["output_path"].endswith(".mp3")
     assert json.loads(rows[0]["metadata_json"])["voice_count"] == 2
-    with pytest.raises(ValueError, match="trạng thái"):
+    with pytest.raises(ValueError, match="Trạng thái"):
         core.update_audio_production(record_id, status="unknown")
