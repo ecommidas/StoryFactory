@@ -19,7 +19,7 @@ st.caption("AI Story Production · Tiếng Việt · Global Style Engine v1.0")
 style, style_hash = load_style()
 
 with st.sidebar:
-    st.header("Gemini AI")
+    st.header("AI Provider")
     api_key = st.text_input("Gemini API Key", value=load_api_key(), type="password")
     if st.button("Lưu API Key", use_container_width=True):
         if api_key.strip():
@@ -27,8 +27,8 @@ with st.sidebar:
             st.success("Đã lưu cục bộ.")
         else:
             st.warning("Hãy nhập API key.")
-    st.caption("Model mặc định: gemini-3.8-flash")
-    st.caption("Key Gemini cũ vẫn được giữ nguyên trong data/.")
+    st.caption("Chọn provider và model cho các tác vụ sáng tác bên dưới.")
+    st.caption("API key được lưu trong Windows Credential Manager; key cũ được hỗ trợ chuyển đổi.")
     with st.expander("Cấu hình các AI Provider"):
         keys = load_keys()
         if not keys.get("gemini"):
@@ -142,7 +142,7 @@ with source_tab:
         if st.button("Lưu nguồn"):
             update_story_source(story_id, source_text)
             st.success("Đã lưu nguồn.")
-        if st.button("Phân tích nguồn bằng AI", type="primary", disabled=not api_key.strip()):
+        if st.button("Phân tích nguồn bằng AI", type="primary", disabled=not writer_ready):
             try:
                 update_story_source(story_id, source_text)
                 result = analyze_source(source_text, story["mode"], project_style, writer_api_key, model=writer_model, provider_id=writer_provider)
