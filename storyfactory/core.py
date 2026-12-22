@@ -7,6 +7,8 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
+from storyfactory.secrets import get_secret, set_secret
+
 APP_DIR = Path(os.environ.get("STORY_FACTORY_HOME", Path(__file__).resolve().parents[1]))
 STYLE_PATH = APP_DIR / "config" / "global_style" / "style_bible.md"
 DB_PATH = APP_DIR / "data" / "storyfactory.sqlite3"
@@ -122,12 +124,27 @@ def list_chapters(story_id):
 
 
 def save_api_key(api_key):
-    KEY_PATH.parent.mkdir(parents=True, exist_ok=True)
-    KEY_PATH.write_text(api_key.strip(), encoding="utf-8")
+    value = api_key.strip()
+    if not value:
+        raise ValueError("API key trống.")
+    set_secret("gemini", value)
+    # Remove legacy plaintext key only after successful credential-store write.
+    if KEY_PATH.exists():
+        KEY_PATH.unlink()
 
 
 def load_api_key():
-    return KEY_PATH.read_text(encoding="utf-8").strip() if KEY_PATH.exists() else os.environ.get("GEMINI_API_KEY", "").strip()
+    protected = get_secret("gemini")
+    if protected:
+        return protected
+    # Backward compatibility for existing portable installs. Saving the key again
+    # migrates it to the OS credential store and removes this legacy file.
+    if KEY_PATH.exists():
+        try:
+            return KEY_PATH.read_text(encoding="utf-8").strip()
+        except OSError:
+            pass
+    return os.environ.get("GEMINI_API_KEY", "").strip()
 
 
 def diagnose(text):
