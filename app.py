@@ -5,7 +5,7 @@ from pathlib import Path
 import streamlit as st
 from storyfactory.backup import create_backup, restore_backup
 from storyfactory.source_intake import inspect_source_file, create_url_reference
-from storyfactory.media_storage import store_audio_file, resolve_media_path
+from storyfactory.media_storage import store_audio_file, resolve_media_path, delete_media_file
 from storyfactory.transcription import FasterWhisperAdapter, OpenAIWhisperAdapter
 
 from storyfactory.core import (
@@ -181,7 +181,7 @@ with source_tab:
         st.markdown("### 1. Thêm nguồn vào dự án")
         with st.expander("Nhập file văn bản / phụ đề / audio / video", expanded=False):
             uploads = st.file_uploader(
-                "Chọn một hoặc nhiều file (tối đa 5 MB mỗi file)",
+                "Chọn file văn bản (tối đa 5 MB) hoặc audio (tối đa 250 MB)",
                 type=["txt", "md", "markdown", "html", "htm", "srt", "vtt",
                       "mp3", "wav", "m4a", "aac", "flac", "ogg", "opus",
                       "mp4", "mov", "mkv", "webm"],
@@ -251,23 +251,7 @@ with source_tab:
             st.caption(f"SHA-256: {source_doc['sha256']}")
             if source_doc["source_url"]:
                 st.markdown(f"**URL:** {source_doc['source_url']}")
-            if source_doc["text_content"]:
-                edited_source = st.text_area(
-                    "Nội dung xem trước / chỉnh sửa",
-                    value=source_doc["text_content"], height=220,
-                    key=f"edit_source_{source_id}")
-                left, right = st.columns(2)
-                with left:
-                    if st.button("Lưu chỉnh sửa nguồn", key=f"update_source_{source_id}"):
-                        update_source_document_text(source_id, edited_source)
-                        st.success("Đã cập nhật nội dung nguồn.")
-                        st.rerun()
-                with right:
-                    if st.button("Đưa nội dung vào bản thảo", type="primary", key=f"attach_source_{source_id}"):
-                        update_story_source(story_id, edited_source)
-                        st.success("Đã đưa nội dung nguồn vào bản thảo đang chọn.")
-                        st.rerun()
-            elif source_doc["kind"] == "audio":
+            if source_doc["kind"] == "audio":
                 st.markdown("#### Chuyển audio thành transcript")
                 media_path_value = source_doc.get("media_path", "")
                 if not media_path_value:
@@ -289,14 +273,11 @@ with source_tab:
                     if cloud_disabled:
                         st.warning("Cần cấu hình OpenAI API Key trong sidebar để dùng Cloud Whisper.")
                     if st.button(
-                        "Bắt đầu transcription",
-                        type="primary",
-                        disabled=cloud_disabled,
+                        "Bắt đầu transcription", type="primary", disabled=cloud_disabled,
                         key=f"transcribe_source_{source_id}"):
                         engine_id = "openai" if engine_choice.startswith("Cloud") else "faster-whisper"
                         model_id = "whisper-1" if engine_id == "openai" else local_model
-                        record_id = create_transcription_record(
-                            source_id, engine_id, model_id, language.strip())
+                        record_id = create_transcription_record(source_id, engine_id, model_id, language.strip())
                         started = time.perf_counter()
                         try:
                             audio_path = resolve_media_path(APP_DIR / "data", media_path_value)
@@ -312,36 +293,54 @@ with source_tab:
                             elapsed = int((time.perf_counter() - started) * 1000)
                             fail_transcription_record(record_id, str(exc), elapsed)
                             st.error(f"Transcription thất bại: {exc}")
-                    transcription_history = list_transcription_records(source_id)
-                    if transcription_history:
-                        st.markdown("##### Lịch sử transcription")
-                        for item in transcription_history[:5]:
-                            label = f"#{item['id']} · {item['engine_id']} / {item['model_id']} · {item['status']}"
-                            with st.expander(label, expanded=(item["status"] == "success" and not source_doc["text_content"])):
-                                if item["status"] == "success":
-                                    transcript_edit = st.text_area(
-                                        "Transcript (có thể chỉnh sửa)",
-                                        value=item["transcript_text"], height=220,
-                                        key=f"transcript_edit_{item['id']}")
-                                    left, right = st.columns(2)
-                                    with left:
-                                        if st.button("Lưu transcript", key=f"save_transcript_{item['id']}"):
-                                            update_source_document_text(source_id, transcript_edit)
-                                            st.success("Đã lưu transcript vào thư viện nguồn.")
-                                            st.rerun()
-                                    with right:
-                                        if st.button("Đưa transcript vào bản thảo", type="primary", key=f"attach_transcript_{item['id']}"):
-                                            update_story_source(story_id, transcript_edit)
-                                            st.success("Đã đưa transcript vào bản thảo.")
-                                            st.rerun()
-                                    st.caption(f"Ngôn ngữ: {item['language'] or 'không rõ'} · Thời lượng: {item['duration_seconds']:.1f}s · Xử lý: {item['processing_ms']} ms")
-                                else:
-                                    st.error(item["error_message"] or "Transcription chưa hoàn tất.")
+                transcription_history = list_transcription_records(source_id)
+                if transcription_history:
+                    st.markdown("##### Lịch sử transcription")
+                    for item in transcription_history[:5]:
+                        label = f"#{item['id']} · {item['engine_id']} / {item['model_id']} · {item['status']}"
+                        with st.expander(label, expanded=(item["status"] == "success" and not source_doc["text_content"])):
+                            if item["status"] == "success":
+                                transcript_edit = st.text_area(
+                                    "Transcript (có thể chỉnh sửa)",
+                                    value=source_doc["text_content"] or item["transcript_text"], height=220,
+                                    key=f"transcript_edit_{item['id']}")
+                                left, right = st.columns(2)
+                                with left:
+                                    if st.button("Lưu transcript", key=f"save_transcript_{item['id']}"):
+                                        update_source_document_text(source_id, transcript_edit)
+                                        st.success("Đã lưu transcript vào thư viện nguồn.")
+                                        st.rerun()
+                                with right:
+                                    if st.button("Đưa transcript vào bản thảo", type="primary", key=f"attach_transcript_{item['id']}"):
+                                        update_story_source(story_id, transcript_edit)
+                                        st.success("Đã đưa transcript vào bản thảo.")
+                                        st.rerun()
+                                st.caption(f"Ngôn ngữ: {item['language'] or 'không rõ'} · Thời lượng: {item['duration_seconds']:.1f}s · Xử lý: {item['processing_ms']} ms")
+                            else:
+                                st.error(item["error_message"] or "Transcription chưa hoàn tất.")
+            elif source_doc["text_content"]:
+                edited_source = st.text_area(
+                    "Nội dung xem trước / chỉnh sửa",
+                    value=source_doc["text_content"], height=220,
+                    key=f"edit_source_{source_id}")
+                left, right = st.columns(2)
+                with left:
+                    if st.button("Lưu chỉnh sửa nguồn", key=f"update_source_{source_id}"):
+                        update_source_document_text(source_id, edited_source)
+                        st.success("Đã cập nhật nội dung nguồn.")
+                        st.rerun()
+                with right:
+                    if st.button("Đưa nội dung vào bản thảo", type="primary", key=f"attach_source_{source_id}"):
+                        update_story_source(story_id, edited_source)
+                        st.success("Đã đưa nội dung nguồn vào bản thảo đang chọn.")
+                        st.rerun()
             elif source_doc["kind"] == "video":
                 st.info("Đã nhận diện định dạng video nhưng phiên bản này chưa trích xuất audio từ video. Hãy dùng file audio riêng (MP3/WAV/M4A...) để transcription.")
             else:
                 st.info("URL đang được lưu dưới dạng tham chiếu. Chưa tự động tải hoặc trích xuất trang web.")
             if st.button("Xóa nguồn khỏi thư viện", key=f"delete_source_{source_id}"):
+                if source_doc.get("media_path"):
+                    delete_media_file(APP_DIR / "data", source_doc["media_path"])
                 delete_source_document(source_id)
                 st.success("Đã xóa nguồn.")
                 st.rerun()
