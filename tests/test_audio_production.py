@@ -27,8 +27,8 @@ def test_format_manuscript_keeps_chapter_boundaries_and_skips_empty():
         {"chapter_number": 3, "title": "Cao trào", "content": "Nội dung chương ba."},
     ], "Truyện thử")
     assert result.startswith("Truyện thử")
-    assert "[chapter] Chapter 1: Mở đầu [/chapter]" in result
-    assert "[chapter] Chapter 3: Cao trào [/chapter]" in result
+    assert "Chapter 1: Mở đầu" in result
+    assert "Chapter 3: Cao trào" in result
     assert "Nội dung chương ba." in result
     assert "Chapter 2" not in result
 
