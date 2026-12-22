@@ -72,6 +72,28 @@ def connect():
         FOREIGN KEY(project_id) REFERENCES projects(id),
         UNIQUE(project_id, sha256))""")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_source_documents_project ON source_documents(project_id, id DESC)")
+    source_columns = {row[1] for row in conn.execute("PRAGMA table_info(source_documents)")}
+    if "media_path" not in source_columns:
+        conn.execute("ALTER TABLE source_documents ADD COLUMN media_path TEXT NOT NULL DEFAULT ''")
+
+    conn.execute("""CREATE TABLE IF NOT EXISTS transcription_records (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        source_document_id INTEGER NOT NULL,
+        engine_id TEXT NOT NULL,
+        model_id TEXT NOT NULL,
+        language TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL,
+        transcript_text TEXT NOT NULL DEFAULT '',
+        segments_json TEXT NOT NULL DEFAULT '[]',
+        duration_seconds REAL NOT NULL DEFAULT 0,
+        processing_ms INTEGER NOT NULL DEFAULT 0,
+        engine_version TEXT NOT NULL DEFAULT '',
+        error_message TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        completed_at TEXT,
+        FOREIGN KEY(source_document_id) REFERENCES source_documents(id) ON DELETE CASCADE
+    )""")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_transcription_source ON transcription_records(source_document_id, id DESC)")
 
     conn.execute("""CREATE TABLE IF NOT EXISTS story_blueprints (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -85,7 +107,7 @@ def connect():
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
         FOREIGN KEY(story_id) REFERENCES stories(id))""")
-    conn.execute("PRAGMA user_version = 4")
+    conn.execute("PRAGMA user_version = 5")
     conn.commit()
     return conn
 
@@ -273,11 +295,12 @@ def add_source_document(project_id, document):
         if existing:
             return int(existing["id"]), False
         cur = conn.execute("""INSERT INTO source_documents
-            (project_id,name,kind,source_url,text_content,sha256,byte_size,created_at,updated_at)
-            VALUES (?,?,?,?,?,?,?,?,?)""",
+            (project_id,name,kind,source_url,text_content,sha256,byte_size,created_at,updated_at,media_path)
+            VALUES (?,?,?,?,?,?,?,?,?,?)""",
             (int(project_id), str(document["name"])[:255], str(document["kind"]),
              str(document.get("source_url", "")), str(document.get("text", "")),
-             str(document["sha256"]), max(0, int(document.get("byte_size", 0))), now, now))
+             str(document["sha256"]), max(0, int(document.get("byte_size", 0))), now, now,
+             str(document.get("media_path", ""))))
         return int(cur.lastrowid), True
 
 
@@ -337,3 +360,48 @@ def get_story_blueprint(story_id):
     with connect() as conn:
         row = conn.execute("SELECT * FROM story_blueprints WHERE story_id=?", (int(story_id),)).fetchone()
         return dict(row) if row else None
+
+
+
+def create_transcription_record(source_document_id, engine_id, model_id, language=""):
+    now = datetime.now(timezone.utc).isoformat()
+    with connect() as conn:
+        source = conn.execute("SELECT id,kind FROM source_documents WHERE id=?", (int(source_document_id),)).fetchone()
+        if not source or source["kind"] != "audio":
+            raise ValueError("Không tìm thấy nguồn audio hợp lệ.")
+        cur = conn.execute("""INSERT INTO transcription_records
+            (source_document_id,engine_id,model_id,language,status,created_at)
+            VALUES (?,?,?,?,?,?)""",
+            (int(source_document_id), str(engine_id), str(model_id), str(language or ""), "running", now))
+        return int(cur.lastrowid)
+
+
+def finish_transcription_record(record_id, result, processing_ms):
+    now = datetime.now(timezone.utc).isoformat()
+    payload = result.to_dict() if hasattr(result, "to_dict") else dict(result)
+    with connect() as conn:
+        conn.execute("""UPDATE transcription_records SET status='success', transcript_text=?,
+            segments_json=?, language=?, duration_seconds=?, processing_ms=?, engine_version=?,
+            error_message='', completed_at=? WHERE id=?""",
+            (str(payload.get("text", "")), json.dumps(payload.get("segments") or [], ensure_ascii=False),
+             str(payload.get("language", "")), float(payload.get("duration_seconds", 0) or 0),
+             max(0, int(processing_ms)), str(payload.get("engine_version", "")), now, int(record_id)))
+        row = conn.execute("SELECT * FROM transcription_records WHERE id=?", (int(record_id),)).fetchone()
+        return dict(row) if row else None
+
+
+def fail_transcription_record(record_id, error, processing_ms=0):
+    now = datetime.now(timezone.utc).isoformat()
+    with connect() as conn:
+        conn.execute("""UPDATE transcription_records SET status='error', error_message=?,
+            processing_ms=?, completed_at=? WHERE id=?""",
+            (str(error)[:2000], max(0, int(processing_ms)), now, int(record_id)))
+        row = conn.execute("SELECT * FROM transcription_records WHERE id=?", (int(record_id),)).fetchone()
+        return dict(row) if row else None
+
+
+def list_transcription_records(source_document_id):
+    with connect() as conn:
+        return [dict(row) for row in conn.execute(
+            "SELECT * FROM transcription_records WHERE source_document_id=? ORDER BY id DESC",
+            (int(source_document_id),))]
