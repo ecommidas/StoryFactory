@@ -1,4 +1,4 @@
-import sys
+import json
 import types
 
 import pytest
@@ -12,8 +12,7 @@ def _db(tmp_path, monkeypatch):
     monkeypatch.setattr(core, "DB_PATH", tmp_path / "data" / "storyfactory.sqlite3")
     monkeypatch.setattr(core, "STYLE_PATH", tmp_path / "style.md")
     core.STYLE_PATH.write_text("Style", encoding="utf-8")
-    project = core.create_project("Audio", "Drama", "Premise")
-    return project
+    return core.create_project("Audio", "Drama", "Premise")
 
 
 def test_audio_storage_is_content_addressed_and_path_safe(tmp_path):
@@ -25,7 +24,8 @@ def test_audio_storage_is_content_addressed_and_path_safe(tmp_path):
     with pytest.raises(ValueError, match="không hợp lệ"):
         resolve_media_path(tmp_path / "data", "../outside.mp3")
     assert delete_media_file(tmp_path / "data", relative) is True
-    assert not resolve_media_path(tmp_path / "data", relative).exists()
+    with pytest.raises(FileNotFoundError):
+        resolve_media_path(tmp_path / "data", relative)
 
 
 def test_audio_storage_rejects_unsupported_or_oversized_files(tmp_path):
@@ -65,37 +65,59 @@ def test_transcription_records_keep_success_and_error_history(tmp_path, monkeypa
     assert [r["id"] for r in core.list_transcription_records(source_id)] == [failed_id, record_id]
 
 
-def test_faster_whisper_adapter_uses_cpu_int8_and_returns_segments(monkeypatch, tmp_path):
-    captured = {}
-
-    class Segment:
-        start, end, text = 0.0, 1.5, "Xin chào"
-
-    class Info:
-        language, duration = "vi", 1.5
-
-    class Model:
-        def __init__(self, model_id, **kwargs):
-            captured["model"] = model_id
-            captured.update(kwargs)
-
-        def transcribe(self, path, **kwargs):
-            captured["transcribe"] = kwargs
-            return iter([Segment()]), Info()
-
-    fake = types.ModuleType("faster_whisper")
-    fake.WhisperModel = Model
-    fake.__version__ = "test-version"
-    monkeypatch.setitem(sys.modules, "faster_whisper", fake)
+def test_faster_whisper_adapter_invokes_isolated_runner(tmp_path, monkeypatch):
+    python_exe = tmp_path / ".venv" / "Scripts" / "python.exe"
+    python_exe.parent.mkdir(parents=True)
+    python_exe.write_bytes(b"test executable marker")
+    runner = tmp_path / "runner.py"
+    runner.write_text("# runner", encoding="utf-8")
     audio = tmp_path / "voice.mp3"
     audio.write_bytes(b"audio")
-    result = FasterWhisperAdapter("small", device="cpu", compute_type="int8").transcribe(audio, "vi")
-    assert captured["model"] == "small"
-    assert captured["device"] == "cpu" and captured["compute_type"] == "int8"
-    assert captured["transcribe"]["vad_filter"] is True
+    payload = {
+        "text": "Xin chào", "language": "vi", "duration_seconds": 1.5,
+        "segments": [{"start": 0, "end": 1.5, "text": "Xin chào"}],
+        "engine_version": "test-version",
+    }
+    captured = {}
+
+    def fake_run(command, **kwargs):
+        captured["command"] = command
+        captured["input"] = json.loads(kwargs["input"])
+        return types.SimpleNamespace(
+            returncode=0, stdout=json.dumps({"ok": True, "result": payload}), stderr="")
+
+    monkeypatch.setattr("storyfactory.transcription.subprocess.run", fake_run)
+    result = FasterWhisperAdapter(
+        "small", python_executable=python_exe, runner_path=runner).transcribe(audio, "vi")
+    assert captured["input"]["model_id"] == "small"
+    assert captured["input"]["device"] == "cpu"
+    assert captured["input"]["compute_type"] == "int8"
+    assert captured["input"]["language"] == "vi"
     assert result.text == "Xin chào"
-    assert result.segments[0]["start"] == 0.0
     assert result.engine_version == "test-version"
+
+
+def test_faster_whisper_adapter_reports_missing_optional_environment(tmp_path):
+    runner = tmp_path / "runner.py"
+    runner.write_text("# runner", encoding="utf-8")
+    with pytest.raises(TranscriptionError, match="Chưa cài Local Transcription Engine"):
+        FasterWhisperAdapter(
+            python_executable=tmp_path / "missing-python.exe", runner_path=runner
+        ).transcribe(tmp_path / "voice.mp3")
+
+
+def test_faster_whisper_adapter_reports_child_process_error(tmp_path, monkeypatch):
+    python_exe = tmp_path / "python.exe"
+    python_exe.write_bytes(b"python")
+    runner = tmp_path / "runner.py"
+    runner.write_text("# runner", encoding="utf-8")
+    monkeypatch.setattr(
+        "storyfactory.transcription.subprocess.run",
+        lambda *a, **k: types.SimpleNamespace(returncode=1, stdout="", stderr="model download failed"))
+    with pytest.raises(TranscriptionError, match="model download failed"):
+        FasterWhisperAdapter(
+            python_executable=python_exe, runner_path=runner
+        ).transcribe(tmp_path / "voice.mp3")
 
 
 def test_openai_adapter_uses_whisper_verbose_json(monkeypatch, tmp_path):
@@ -120,7 +142,7 @@ def test_openai_adapter_uses_whisper_verbose_json(monkeypatch, tmp_path):
 
     fake = types.ModuleType("openai")
     fake.OpenAI = Client
-    monkeypatch.setitem(sys.modules, "openai", fake)
+    monkeypatch.setitem(__import__("sys").modules, "openai", fake)
     audio = tmp_path / "voice.mp3"
     audio.write_bytes(b"audio")
     result = OpenAIWhisperAdapter("secret").transcribe(audio, "en")
@@ -131,19 +153,9 @@ def test_openai_adapter_uses_whisper_verbose_json(monkeypatch, tmp_path):
     assert result.segments[0]["end"] == 2.0
 
 
-def test_local_adapter_reports_missing_optional_dependency(monkeypatch, tmp_path):
-    monkeypatch.delitem(sys.modules, "faster_whisper", raising=False)
-    # Force the import to fail even if the test environment happens to have the package.
-    import builtins
-    original_import = builtins.__import__
-
-    def guarded(name, *args, **kwargs):
-        if name == "faster_whisper":
-            raise ImportError("not installed")
-        return original_import(name, *args, **kwargs)
-
-    monkeypatch.setattr(builtins, "__import__", guarded)
-    audio = tmp_path / "voice.mp3"
-    audio.write_bytes(b"audio")
-    with pytest.raises(TranscriptionError, match="Chưa cài faster-whisper"):
-        FasterWhisperAdapter().transcribe(audio)
+def test_openai_adapter_rejects_files_over_api_limit(tmp_path):
+    audio = tmp_path / "large.mp3"
+    with audio.open("wb") as handle:
+        handle.truncate(OpenAIWhisperAdapter.max_upload_bytes + 1)
+    with pytest.raises(TranscriptionError, match="25 MB"):
+        OpenAIWhisperAdapter("secret").transcribe(audio)
