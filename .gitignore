@@ -6,3 +6,4 @@ dist/
 *.spec
 data/*
 !data/.gitkeep
+engines/*/.storyfactory-engine.json

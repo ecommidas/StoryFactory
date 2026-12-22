@@ -61,3 +61,12 @@ def test_normalize_text_removes_nulls_and_excess_spaces():
 def test_windows_path_is_reduced_to_safe_filename():
     item = inspect_source_file(r"C:\\imports\\chapter.txt", b"chapter")
     assert item.name == "chapter.txt"
+
+
+
+def test_audio_uses_its_own_size_limit():
+    import pytest
+    item = inspect_source_file("voice.mp3", b"12345", max_bytes=4, max_audio_bytes=8)
+    assert item.kind == "audio"
+    with pytest.raises(ValueError, match="vượt giới hạn"):
+        inspect_source_file("voice.mp3", b"123456789", max_bytes=4, max_audio_bytes=8)
