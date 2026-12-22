@@ -227,3 +227,78 @@ def test_binary_download_rejects_wrong_content_type_and_preserves_existing_file(
         client.download_m4b("job-1", target)
     assert target.read_bytes() == b"existing"
     assert response.closed
+
+
+def test_chunk_review_client_uses_documented_endpoints_and_payloads():
+    client = TTSStoryClient()
+    calls = []
+
+    class Response:
+        def __init__(self, payload):
+            self.payload = payload
+        def json(self):
+            return self.payload
+
+    def fake_request(method, path, **kwargs):
+        calls.append((method, path, kwargs))
+        if path.endswith("/review/regen"):
+            return Response({"success": True})
+        if path.endswith("/restore-review"):
+            return Response({"success": True, "chunk_count": 2})
+        if path.endswith("/rebuild/chapter"):
+            return Response({"success": True, "chapter": {"relative_path": "chapter-1.mp3"}})
+        if path.endswith("/rebuild/full-story"):
+            return Response({"success": True, "full_story": {"relative_path": "full_story.mp3"}})
+        return Response({"success": True, "chunks": [{"id": "1-0-0"}], "regen_tasks": {}})
+
+    client._request = fake_request
+    assert client.library_chunks("job-1")["success"]
+    assert client.restore_library_review("job-1")["chunk_count"] == 2
+    assert client.review_chunks("job-1")["chunks"][0]["id"] == "1-0-0"
+    assert client.regenerate_chunk(
+        "job-1", "1-0-0", "Corrected line",
+        delivery_instruction="Speak softly")["success"]
+    assert client.rebuild_chapter("job-1", 1)["success"]
+    assert client.rebuild_full_story("job-1")["success"]
+    regen_call = next(call for call in calls if call[1].endswith("/review/regen"))
+    assert regen_call[0] == "POST"
+    assert regen_call[2]["json"] == {
+        "chunk_id": "1-0-0",
+        "text": "Corrected line",
+        "delivery_instruction": "Speak softly",
+    }
+
+
+def test_chunk_review_rejects_invalid_chunk_ids_and_empty_text():
+    client = TTSStoryClient()
+    with pytest.raises(ValueError, match="Chunk ID"):
+        client.regenerate_chunk("job-1", "../chunk", "Text")
+    with pytest.raises(ValueError, match="không được để trống"):
+        client.regenerate_chunk("job-1", "chunk-1", "  ")
+
+
+def test_chunk_audio_fetch_requires_same_job_static_audio_path():
+    client = TTSStoryClient()
+    captured = {}
+
+    class Response:
+        headers = {"Content-Type": "audio/mpeg"}
+        content = b"mp3-data"
+        closed = False
+        def close(self):
+            self.closed = True
+
+    response = Response()
+    def fake_static(path):
+        captured["path"] = path
+        return response
+    client._request_static = fake_static
+    assert client.fetch_chunk_audio("job-1", "/static/audio/job-1/chunks/1.mp3") == b"mp3-data"
+    assert captured["path"] == "/static/audio/job-1/chunks/1.mp3"
+    assert response.closed
+    with pytest.raises(ValueError, match="đường dẫn"):
+        client.fetch_chunk_audio("job-1", "/static/audio/job-2/chunks/1.mp3")
+    with pytest.raises(ValueError, match="đường dẫn"):
+        client.fetch_chunk_audio("job-1", "/static/audio/job-1/../secret.mp3")
+    with pytest.raises(ValueError, match="đường dẫn"):
+        client.fetch_chunk_audio("job-1", "https://evil.example/audio.mp3")
