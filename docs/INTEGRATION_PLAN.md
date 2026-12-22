@@ -27,9 +27,12 @@
 
 ## Phase 3 — Audio production
 - [x] Integrate TTS-Story through its documented HTTP API; keep upstream app code in a separate installation (Apache-2.0).
-- [x] Keep TTS engines/model weights outside the base EXE; connect to separately installed TTS-Story.\n- [x] Add multi-speaker voice assignment, chapter splitting, job tracking, full audio download and M4B request controls.
+- [x] Keep TTS engines/model weights outside the base EXE; connect to separately installed TTS-Story.
+- [x] Add multi-speaker voice assignment, chapter splitting, job tracking, full audio download and M4B request controls.
 - [ ] Add CPU-friendly defaults and optional cloud TTS.
-- [x] Add chapter ZIP download and M4B request/progress/download controls.\n- [ ] Add per-chunk preview, retry/repair, chapter stitching and duration checks.
+- [x] Add chapter ZIP download and M4B request/progress/download controls.
+- [x] Add per-chunk preview, text/voice-direction edits, targeted regeneration, and chapter/Full Story rebuild controls.
+- [ ] Add chunk-level FX preview/editing, speaker-wide bulk regeneration, chapter stitching and duration checks.
 
 ## Phase 4 — Release
 - [ ] Windows 10/11 clean-machine test.
@@ -55,5 +58,8 @@
 - Generated audio is stored under `data/audio_productions/` and included in checksum-validated Story Factory backups.
 - Upstream TTS-Story code is Apache-2.0, while TTS models, weights, voices, and provider services retain separate licenses/terms.
 - Setup and use: `docs/AUDIO_PRODUCTION.md`.
-- Completed in the audio chapter-export increment: chapter ZIP download plus M4B request, progress refresh and local download.\n- Completed in the chunk-review increment: completed-job review restore, chunk list/preview, targeted chunk regeneration, and chapter/Full Story rebuild.
+- Completed in the audio chapter-export increment: chapter ZIP download plus M4B request, progress refresh and local download.
+- Completed in the chunk-review increment: completed-job review restore, chunk list/preview, targeted chunk regeneration, and chapter/Full Story rebuild.
+- Remaining: chunk-level FX preview/editing, speaker-wide bulk regeneration, duration checks, and a full end-to-end synthesis test with a configured real TTS engine.
+- Completed in the chunk-review increment: completed-job review restore, chunk list/preview, targeted chunk regeneration, and chapter/Full Story rebuild.
 - Remaining: chunk-level FX preview/editing, speaker-wide bulk regeneration, duration checks, and a full end-to-end synthesis test with a configured real TTS engine.
