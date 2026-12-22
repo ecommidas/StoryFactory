@@ -133,6 +133,42 @@ class TTSStoryClient:
             response.close()
         return destination
 
+    def download_chapters_zip(self, job_id, destination):
+        safe_id = _safe_job_id(job_id)
+        return self._download_binary(
+            f"/api/download/{safe_id}/zip", destination,
+            allowed_types=("application/zip", "application/octet-stream"))
+
+    def download_m4b(self, job_id, destination):
+        safe_id = _safe_job_id(job_id)
+        return self._download_binary(
+            f"/api/download/{safe_id}/m4b", destination,
+            allowed_types=("audio/mp4", "audio/x-m4b", "application/octet-stream"))
+
+    def _download_binary(self, path, destination, allowed_types):
+        response = self._request("GET", path, stream=True)
+        content_type = str(getattr(response, "headers", {}).get("Content-Type", "")).lower()
+        if content_type and not any(content_type.startswith(item) for item in allowed_types):
+            response.close()
+            raise AudioProductionError("TTS-Story download trả về định dạng file không hợp lệ.")
+        destination = Path(destination)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        temporary = destination.with_name(destination.name + ".download-tmp")
+        try:
+            with temporary.open("wb") as handle:
+                for chunk in response.iter_content(chunk_size=1024 * 1024):
+                    if chunk:
+                        handle.write(chunk)
+            if temporary.stat().st_size == 0:
+                raise AudioProductionError("TTS-Story trả về file rỗng.")
+            os.replace(temporary, destination)
+        except Exception:
+            temporary.unlink(missing_ok=True)
+            raise
+        finally:
+            response.close()
+        return destination
+
     def request_m4b(self, job_id):
         safe_id = _safe_job_id(job_id)
         return self._request("POST", f"/api/download/{safe_id}/m4b").json()

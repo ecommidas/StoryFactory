@@ -645,6 +645,22 @@ with audio_tab:
                             if local_audio.is_file():
                                 st.audio(local_audio.read_bytes(), format=f"audio/{production['output_format']}")
                                 st.download_button("Tải file audio", local_audio.read_bytes(), file_name=local_audio.name, key=f"tts_local_download_{production['id']}")
+                        if production["status"] == "completed" and meta.get("split_by_chapter"):
+                            chapter_zip_path = meta.get("chapters_zip_path", "")
+                            if not chapter_zip_path or not (APP_DIR / "data" / chapter_zip_path).is_file():
+                                if st.button("Tải ZIP các chương", key=f"tts_chapters_zip_{production['id']}"):
+                                    try:
+                                        target = APP_DIR / "data" / "audio_productions" / f"story_{audio_story_id}" / f"production_{production['id']}_chapters.zip"
+                                        client.download_chapters_zip(production["job_id"], target)
+                                        meta["chapters_zip_path"] = target.relative_to(APP_DIR / "data").as_posix()
+                                        update_audio_production(production["id"], metadata=meta)
+                                        st.success("Đã tải ZIP audio các chương.")
+                                        st.rerun()
+                                    except Exception as exc:
+                                        st.error(f"Tải ZIP chương thất bại: {exc}")
+                            else:
+                                zip_file = APP_DIR / "data" / chapter_zip_path
+                                st.download_button("Tải lại ZIP các chương", zip_file.read_bytes(), file_name=zip_file.name, mime="application/zip", key=f"tts_chapters_zip_local_{production['id']}")
                     with col_m4b:
                         if production["status"] == "completed" and meta.get("split_by_chapter"):
                             if not meta.get("m4b_requested"):
@@ -662,9 +678,32 @@ with audio_tab:
                                 st.caption("Đã gửi yêu cầu đóng gói M4B.")
                                 if st.button("Kiểm tra tiến độ M4B", key=f"tts_m4b_progress_{production['id']}"):
                                     try:
-                                        st.json(client.m4b_progress(production["job_id"]))
+                                        progress = client.m4b_progress(production["job_id"])
+                                        meta["m4b_progress"] = progress
+                                        update_audio_production(production["id"], metadata=meta)
+                                        st.json(progress)
+                                        st.rerun()
                                     except Exception as exc:
                                         st.error(f"Không lấy được tiến độ M4B: {exc}")
+                                progress = meta.get("m4b_progress") or {}
+                                progress_status = str(progress.get("status", "")).lower() if isinstance(progress, dict) else ""
+                                m4b_ready = (progress_status in {"completed", "complete", "success", "ready"}
+                                             or (isinstance(progress, dict) and progress.get("ready") is True))
+                                m4b_path = meta.get("m4b_path", "")
+                                if m4b_ready and not m4b_path:
+                                    if st.button("Tải M4B về Story Factory", key=f"tts_m4b_download_{production['id']}"):
+                                        try:
+                                            target = APP_DIR / "data" / "audio_productions" / f"story_{audio_story_id}" / f"production_{production['id']}.m4b"
+                                            client.download_m4b(production["job_id"], target)
+                                            meta["m4b_path"] = target.relative_to(APP_DIR / "data").as_posix()
+                                            update_audio_production(production["id"], metadata=meta)
+                                            st.success("Đã tải file M4B.")
+                                            st.rerun()
+                                        except Exception as exc:
+                                            st.error(f"Tải M4B thất bại: {exc}")
+                                elif m4b_path and (APP_DIR / "data" / m4b_path).is_file():
+                                    m4b_file = APP_DIR / "data" / m4b_path
+                                    st.download_button("Tải lại M4B", m4b_file.read_bytes(), file_name=m4b_file.name, mime="audio/mp4", key=f"tts_m4b_local_{production['id']}")
                     if production["error_message"]:
                         st.error(production["error_message"])
 
