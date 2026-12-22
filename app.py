@@ -586,6 +586,7 @@ with audio_tab:
                 st.error(f"Voice assignments JSON không hợp lệ: {exc}")
             st.warning("Cloud TTS có thể tính phí và nhận nội dung bản thảo. Local TTS cần tải model riêng. Hãy xác minh quyền sử dụng giọng đọc và voice samples.")
             if st.button("Tạo audiobook", type="primary", disabled=(not manuscript.strip() or not assignments_valid or not engine_id.strip()), key=f"tts_generate_{audio_story_id}"):
+                production_id = None
                 try:
                     client = TTSStoryClient(tts_url, tts_key)
                     production_id = create_audio_production(
@@ -601,7 +602,7 @@ with audio_tab:
                     st.success(f"Đã gửi job {job['job_id']}. Không gửi lại trước khi kiểm tra trạng thái job này.")
                     st.rerun()
                 except Exception as exc:
-                    if "production_id" in locals():
+                    if production_id is not None:
                         update_audio_production(production_id, status="error", error_message=str(exc))
                     st.error(f"Không thể tạo job audio: {exc}")
             st.markdown("### Lịch sử audiobook")
@@ -646,11 +647,24 @@ with audio_tab:
                                 st.download_button("Tải file audio", local_audio.read_bytes(), file_name=local_audio.name, key=f"tts_local_download_{production['id']}")
                     with col_m4b:
                         if production["status"] == "completed" and meta.get("split_by_chapter"):
-                            if st.button("Yêu cầu M4B", key=f"tts_m4b_{production['id']}"):
-                                try:
-                                    st.json(client.request_m4b(production["job_id"]))
-                                except Exception as exc:
-                                    st.error(f"Không thể yêu cầu M4B: {exc}")
+                            if not meta.get("m4b_requested"):
+                                if st.button("Yêu cầu M4B", key=f"tts_m4b_{production['id']}"):
+                                    try:
+                                        result = client.request_m4b(production["job_id"])
+                                        meta["m4b_requested"] = True
+                                        meta["m4b_request_result"] = result
+                                        update_audio_production(production["id"], metadata=meta)
+                                        st.json(result)
+                                        st.rerun()
+                                    except Exception as exc:
+                                        st.error(f"Không thể yêu cầu M4B: {exc}")
+                            else:
+                                st.caption("Đã gửi yêu cầu đóng gói M4B.")
+                                if st.button("Kiểm tra tiến độ M4B", key=f"tts_m4b_progress_{production['id']}"):
+                                    try:
+                                        st.json(client.m4b_progress(production["job_id"]))
+                                    except Exception as exc:
+                                        st.error(f"Không lấy được tiến độ M4B: {exc}")
                     if production["error_message"]:
                         st.error(production["error_message"])
 
