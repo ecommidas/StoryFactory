@@ -791,16 +791,30 @@ with audio_tab:
                                             "Rebuild chapter này", disabled=has_active_regen, key=f"tts_rebuild_chapter_{production['id']}_{chapter_index}"):
                                             try:
                                                 result = client.rebuild_chapter(production["job_id"], int(chapter_index))
-                                                st.success("Đã rebuild chapter từ các chunk hiện tại.")
-                                                st.json(result.get("chapter", {}))
+                                                chapter_result = result.get("chapter") or {}
+                                                chapter_ext = Path(chapter_result.get("relative_path") or "chapter.mp3").suffix.lstrip(".") or "mp3"
+                                                chapter_target = APP_DIR / "data" / "audio_productions" / f"story_{audio_story_id}" / f"production_{production['id']}_chapter_{chapter_index}.{chapter_ext}"
+                                                client.download_static_audio(production["job_id"], chapter_result.get("file_url"), chapter_target)
+                                                meta.setdefault("rebuilt_chapters", {})[str(chapter_index)] = chapter_target.relative_to(APP_DIR / "data").as_posix()
+                                                update_audio_production(production["id"], metadata=meta)
+                                                st.success("Đã rebuild và tải chapter mới về Story Factory.")
+                                                st.audio(chapter_target.read_bytes(), format="audio/mpeg" if chapter_ext == "mp3" else f"audio/{chapter_ext}")
+                                                st.download_button("Tải chapter đã rebuild", chapter_target.read_bytes(), file_name=chapter_target.name, key=f"tts_download_rebuilt_chapter_{production['id']}_{chapter_index}")
                                             except Exception as exc:
                                                 st.error(f"Rebuild chapter thất bại: {exc}")
                                     with col_rebuild_full:
                                         if st.button("Rebuild Full Story", disabled=has_active_regen, key=f"tts_rebuild_full_{production['id']}"):
                                             try:
                                                 result = client.rebuild_full_story(production["job_id"])
-                                                st.success("Đã rebuild Full Story từ các chunk hiện tại.")
-                                                st.json(result.get("full_story", {}))
+                                                full_result = result.get("full_story") or {}
+                                                full_ext = Path(full_result.get("relative_path") or "full_story.mp3").suffix.lstrip(".") or "mp3"
+                                                full_target = APP_DIR / "data" / "audio_productions" / f"story_{audio_story_id}" / f"production_{production['id']}_full_story.{full_ext}"
+                                                client.download_static_audio(production["job_id"], full_result.get("file_url"), full_target)
+                                                meta["rebuilt_full_story_path"] = full_target.relative_to(APP_DIR / "data").as_posix()
+                                                update_audio_production(production["id"], metadata=meta)
+                                                st.success("Đã rebuild và tải Full Story mới về Story Factory.")
+                                                st.audio(full_target.read_bytes(), format="audio/mpeg" if full_ext == "mp3" else f"audio/{full_ext}")
+                                                st.download_button("Tải Full Story đã rebuild", full_target.read_bytes(), file_name=full_target.name, key=f"tts_download_rebuilt_full_{production['id']}")
                                             except Exception as exc:
                                                 st.error(f"Rebuild Full Story thất bại: {exc}")
 
