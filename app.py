@@ -538,6 +538,19 @@ with audio_tab:
                     st.error(f"Không thể lưu key: {exc}")
         if st.session_state.get("tts_status"):
             st.json(st.session_state["tts_status"])
+        if st.button("Xem engines và voices đang có", key="tts_discover_catalog"):
+            try:
+                catalog_client = TTSStoryClient(tts_url, tts_key)
+                st.session_state["tts_engine_catalog"] = catalog_client.engines()
+                st.session_state["tts_voice_catalog"] = catalog_client.voices()
+            except Exception as exc:
+                st.error(f"Không lấy được danh sách engines/voices: {exc}")
+        if st.session_state.get("tts_engine_catalog") is not None:
+            with st.expander("TTS engines hiện có"):
+                st.json(st.session_state["tts_engine_catalog"])
+        if st.session_state.get("tts_voice_catalog") is not None:
+            with st.expander("Voice catalog hiện có"):
+                st.json(st.session_state["tts_voice_catalog"])
     stories = list_stories()
     if not stories:
         st.info("Tạo bản thảo và viết ít nhất một chương trước khi tạo audiobook.")
@@ -575,18 +588,21 @@ with audio_tab:
             if st.button("Tạo audiobook", type="primary", disabled=(not manuscript.strip() or not assignments_valid or not engine_id.strip()), key=f"tts_generate_{audio_story_id}"):
                 try:
                     client = TTSStoryClient(tts_url, tts_key)
-                    job = client.generate(manuscript, engine_id.strip(), voice_assignments,
-                                          output_format=output_format, split_by_chapter=split_chapters,
-                                          generate_full_story=full_audio)
                     production_id = create_audio_production(
-                        audio_story_id, engine_id.strip(), client.base_url, job["job_id"],
+                        audio_story_id, engine_id.strip(), client.base_url, "",
                         status="queued", output_format=output_format,
                         metadata={"title": audio_title, "split_by_chapter": split_chapters,
                                   "generate_full_story": full_audio, "voice_assignments": voice_assignments})
                     st.session_state["last_audio_production_id"] = production_id
+                    job = client.generate(manuscript, engine_id.strip(), voice_assignments,
+                                          output_format=output_format, split_by_chapter=split_chapters,
+                                          generate_full_story=full_audio)
+                    update_audio_production(production_id, job_id=job["job_id"], status="queued")
                     st.success(f"Đã gửi job {job['job_id']}. Không gửi lại trước khi kiểm tra trạng thái job này.")
                     st.rerun()
                 except Exception as exc:
+                    if "production_id" in locals():
+                        update_audio_production(production_id, status="error", error_message=str(exc))
                     st.error(f"Không thể tạo job audio: {exc}")
             st.markdown("### Lịch sử audiobook")
             for production in list_audio_productions(audio_story_id):
@@ -602,7 +618,9 @@ with audio_tab:
                             try:
                                 state = client.job_details(production["job_id"])
                                 raw_status = str(state.get("status", "running")).lower()
-                                mapped = "completed" if raw_status in {"completed", "complete", "success"} else ("error" if raw_status in {"failed", "error"} else "running")
+                                mapped = ("completed" if raw_status in {"completed", "complete", "success"}
+                                          else ("error" if raw_status in {"failed", "error"}
+                                          else ("queued" if raw_status in {"queued", "pending"} else "running")))
                                 update_audio_production(production["id"], status=mapped, error_message=str(state.get("error", "")))
                                 st.json(state)
                                 st.rerun()
