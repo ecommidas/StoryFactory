@@ -83,21 +83,35 @@ def _validate_archive(archive_path, temp_dir):
         raise ValueError("Database trong backup không khớp checksum.")
     if hashlib.sha256(style_out.read_bytes()).hexdigest() != manifest.get("style_sha256"):
         raise ValueError("Global Style trong backup không khớp checksum.")
+    conn = None
     try:
-        with sqlite3.connect(str(db_out)) as conn:
-            if conn.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
-                raise ValueError("Database backup không vượt qua integrity_check.")
-            tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-            if not {"projects", "stories", "chapters"}.issubset(tables):
-                raise ValueError("Database backup thiếu bảng dữ liệu cốt lõi.")
-            if conn.execute("PRAGMA foreign_key_check").fetchall():
-                raise ValueError("Database backup có lỗi liên kết dữ liệu.")
+        conn = sqlite3.connect(str(db_out))
+        if conn.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+            raise ValueError("Database backup không vượt qua integrity_check.")
+        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if not {"projects", "stories", "chapters"}.issubset(tables):
+            raise ValueError("Database backup thiếu bảng dữ liệu cốt lõi.")
+        if conn.execute("PRAGMA foreign_key_check").fetchall():
+            raise ValueError("Database backup có lỗi liên kết dữ liệu.")
     except sqlite3.DatabaseError as exc:
         raise ValueError("Database trong backup không đọc được.") from exc
+    finally:
+        if conn is not None:
+            conn.close()
     return db_out, style_out
 
+def _restore_database_snapshot(source, destination):
+    """Restore through SQLite's backup API; safe when other connections hold the file."""
+    src = sqlite3.connect(str(source), timeout=30)
+    dst = sqlite3.connect(str(destination), timeout=30)
+    try:
+        src.backup(dst)
+    finally:
+        dst.close()
+        src.close()
+
 def restore_backup(archive_path, db_path, style_path, backup_dir=None):
-    """Validate, create pre-restore safety backup, then replace with rollback on failure."""
+    """Validate, create pre-restore safety backup, then restore with rollback on failure."""
     archive_path, db_path, style_path = Path(archive_path), Path(db_path), Path(style_path)
     if not archive_path.is_file():
         raise FileNotFoundError(archive_path)
@@ -107,27 +121,29 @@ def restore_backup(archive_path, db_path, style_path, backup_dir=None):
         temp = Path(td)
         staged_db, staged_style = _validate_archive(archive_path, temp)
         safety_backup = create_backup(db_path, style_path, backup_dir)
-        staged_db_active = db_path.with_name(db_path.name + ".restore-tmp")
-        staged_style_active = style_path.with_name(style_path.name + ".restore-tmp")
-        rollback_db, rollback_style = temp / "rollback.sqlite3", temp / "rollback-style.md"
+        rollback_db = temp / "rollback.sqlite3"
         had_db, had_style = db_path.exists(), style_path.exists()
-        if had_db: shutil.copy2(db_path, rollback_db)
-        if had_style: shutil.copy2(style_path, rollback_style)
+        if had_db:
+            _sqlite_snapshot(db_path, rollback_db)
+        rollback_style = temp / "rollback-style.md"
+        if had_style:
+            shutil.copy2(style_path, rollback_style)
+        style_stage = style_path.with_name(style_path.name + ".restore-tmp")
         try:
-            shutil.copy2(staged_db, staged_db_active)
-            shutil.copy2(staged_style, staged_style_active)
-            os.replace(staged_style_active, style_path)
-            os.replace(staged_db_active, db_path)
+            shutil.copy2(staged_style, style_stage)
+            os.replace(style_stage, style_path)
+            _restore_database_snapshot(staged_db, db_path)
         except Exception:
-            staged_db_active.unlink(missing_ok=True)
-            staged_style_active.unlink(missing_ok=True)
+            style_stage.unlink(missing_ok=True)
             if had_style:
-                p = style_path.with_name(style_path.name + ".rollback-tmp")
-                shutil.copy2(rollback_style, p); os.replace(p, style_path)
-            else: style_path.unlink(missing_ok=True)
+                rollback_style_stage = style_path.with_name(style_path.name + ".rollback-tmp")
+                shutil.copy2(rollback_style, rollback_style_stage)
+                os.replace(rollback_style_stage, style_path)
+            else:
+                style_path.unlink(missing_ok=True)
             if had_db:
-                p = db_path.with_name(db_path.name + ".rollback-tmp")
-                shutil.copy2(rollback_db, p); os.replace(p, db_path)
-            else: db_path.unlink(missing_ok=True)
+                _restore_database_snapshot(rollback_db, db_path)
+            else:
+                db_path.unlink(missing_ok=True)
             raise
     return safety_backup
