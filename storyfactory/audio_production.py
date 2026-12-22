@@ -155,6 +155,6 @@ def format_manuscript(chapters, title=""):
         chapter_title = str(chapter.get("title", "")).strip()
         heading = f"Chapter {number}: {chapter_title}".strip(": ") if number else chapter_title
         if heading:
-            parts.append(f"[chapter] {heading} [/chapter]")
+            parts.append(heading)
         parts.append(content)
     return "\n\n".join(parts).strip()
