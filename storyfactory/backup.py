@@ -9,6 +9,7 @@ DB_ARCHIVE_PATH = "database/storyfactory.sqlite3"
 STYLE_ARCHIVE_PATH = "config/global_style/style_bible.md"
 MANIFEST_PATH = "manifest.json"
 MEDIA_ARCHIVE_PREFIX = "media/sources/"
+AUDIO_ARCHIVE_PREFIX = "audio/productions/"
 MAX_ARCHIVE_BYTES = 512 * 1024 * 1024
 
 def _sha256(path):
@@ -33,11 +34,12 @@ def _sqlite_snapshot(source, destination):
         empty = sqlite3.connect(str(destination))
         empty.close()
 
-def create_backup(db_path, style_path, backup_dir=None, media_dir=None):
+def create_backup(db_path, style_path, backup_dir=None, media_dir=None, audio_dir=None):
     """Create a consistent SQLite snapshot and Global Style copy, never API keys."""
     db_path, style_path = Path(db_path), Path(style_path)
     backup_dir = Path(backup_dir) if backup_dir else db_path.parent / "backups"
     media_dir = Path(media_dir) if media_dir else db_path.parent / "sources"
+    audio_dir = Path(audio_dir) if audio_dir else db_path.parent / "audio_productions"
     backup_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     target = backup_dir / f"storyfactory-backup-{stamp}.zip"
@@ -53,12 +55,19 @@ def create_backup(db_path, style_path, backup_dir=None, media_dir=None):
                 relative = media_file.relative_to(media_dir.parent).as_posix()
                 archive_name = "media/" + relative
                 media_files[archive_name] = _sha256(media_file)
+        audio_files = {}
+        if audio_dir.exists():
+            for audio_file in sorted(p for p in audio_dir.rglob("*") if p.is_file()):
+                relative = audio_file.relative_to(audio_dir.parent).as_posix()
+                archive_name = "audio/" + relative
+                audio_files[archive_name] = _sha256(audio_file)
         manifest = {
             "format": "storyfactory-backup", "format_version": FORMAT_VERSION,
             "created_at": datetime.now(timezone.utc).isoformat(),
             "database_sha256": _sha256(db_copy),
             "style_sha256": hashlib.sha256(style_bytes).hexdigest(),
             "media_files": media_files,
+            "audio_files": audio_files,
         }
         with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as z:
             z.write(db_copy, DB_ARCHIVE_PATH)
@@ -90,6 +99,7 @@ def _validate_archive(archive_path, temp_dir):
                 raise ValueError("Định dạng hoặc phiên bản backup không được hỗ trợ.")
             db_out, style_out = Path(temp_dir) / "restore.sqlite3", Path(temp_dir) / "style_bible.md"
             media_out = Path(temp_dir) / "media"
+            audio_out = Path(temp_dir) / "audio"
             db_out.write_bytes(z.read(DB_ARCHIVE_PATH))
             style_out.write_bytes(z.read(STYLE_ARCHIVE_PATH))
             media_manifest = manifest.get("media_files", {})
@@ -130,7 +140,7 @@ def _validate_archive(archive_path, temp_dir):
     finally:
         if conn is not None:
             conn.close()
-    return db_out, style_out, media_out
+    return db_out, style_out, media_out, audio_out
 
 def _restore_database_snapshot(source, destination):
     """Restore through SQLite's backup API; safe when other connections hold the file."""
@@ -151,7 +161,7 @@ def restore_backup(archive_path, db_path, style_path, backup_dir=None):
     style_path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="storyfactory-restore-") as td:
         temp = Path(td)
-        staged_db, staged_style, staged_media = _validate_archive(archive_path, temp)
+        staged_db, staged_style, staged_media, staged_audio = _validate_archive(archive_path, temp)
         safety_backup = create_backup(db_path, style_path, backup_dir)
         rollback_db = temp / "rollback.sqlite3"
         had_db, had_style = db_path.exists(), style_path.exists()
@@ -176,6 +186,16 @@ def restore_backup(archive_path, db_path, style_path, backup_dir=None):
                             staged_target = target_media.with_name(target_media.name + ".restore-tmp")
                             shutil.copy2(media_file, staged_target)
                             os.replace(staged_target, target_media)
+            if staged_audio.exists():
+                for audio_file in staged_audio.rglob("*"):
+                    if audio_file.is_file():
+                        relative = audio_file.relative_to(staged_audio)
+                        target_audio = db_path.parent / relative
+                        target_audio.parent.mkdir(parents=True, exist_ok=True)
+                        if not target_audio.exists() or _sha256(target_audio) != _sha256(audio_file):
+                            staged_target = target_audio.with_name(target_audio.name + ".restore-tmp")
+                            shutil.copy2(audio_file, staged_target)
+                            os.replace(staged_target, target_audio)
             _restore_database_snapshot(staged_db, db_path)
         except Exception:
             style_stage.unlink(missing_ok=True)
