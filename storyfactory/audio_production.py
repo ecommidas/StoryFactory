@@ -6,7 +6,7 @@ import json
 import os
 import re
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 import requests
 
@@ -229,12 +229,13 @@ class TTSStoryClient:
         safe_id = _safe_job_id(job_id)
         value = str(file_url or "")
         parsed = urlsplit(value)
+        decoded_path = unquote(parsed.path)
         prefix = f"/static/audio/{safe_id}/"
         if (parsed.scheme or parsed.netloc or parsed.query or parsed.fragment
-                or not parsed.path.startswith(prefix) or "\\\\" in parsed.path
-                or any(part in {".", ".."} for part in parsed.path.split("/"))):
+                or not decoded_path.startswith(prefix) or "\\\\" in decoded_path
+                or any(part in {".", ".."} for part in decoded_path.split("/"))):
             raise ValueError("Đường dẫn audio TTS-Story không hợp lệ.")
-        return parsed.path
+        return decoded_path
 
     def fetch_chunk_audio(self, job_id, file_url):
         path = self._static_audio_path(file_url, job_id)
