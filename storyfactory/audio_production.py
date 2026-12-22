@@ -239,7 +239,7 @@ class TTSStoryClient:
 
     def fetch_chunk_audio(self, job_id, file_url):
         path = self._static_audio_path(file_url, job_id)
-        response = self._request_static(path)
+        response = self._request_static(path, stream=False)
         content_type = str(response.headers.get("Content-Type", "")).lower()
         if content_type and not content_type.startswith("audio/"):
             response.close()
@@ -252,13 +252,38 @@ class TTSStoryClient:
         finally:
             response.close()
 
-    def _request_static(self, path):
+    def download_static_audio(self, job_id, file_url, destination):
+        path = self._static_audio_path(file_url, job_id)
+        response = self._request_static(path, stream=True)
+        content_type = str(response.headers.get("Content-Type", "")).lower()
+        if content_type and not content_type.startswith("audio/"):
+            response.close()
+            raise AudioProductionError("TTS-Story output không phải file audio.")
+        destination = Path(destination)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        temporary = destination.with_name(destination.name + ".download-tmp")
+        try:
+            with temporary.open("wb") as handle:
+                for block in response.iter_content(chunk_size=1024 * 1024):
+                    if block:
+                        handle.write(block)
+            if temporary.stat().st_size == 0:
+                raise AudioProductionError("TTS-Story output audio rỗng.")
+            os.replace(temporary, destination)
+        except Exception:
+            temporary.unlink(missing_ok=True)
+            raise
+        finally:
+            response.close()
+        return destination
+
+    def _request_static(self, path, *, stream=False):
         if not path.startswith("/static/audio/") or ".." in path.split("/"):
             raise ValueError("TTS-Story asset path không hợp lệ.")
         try:
             response = self.session.request(
                 "GET", self.base_url + path, timeout=self.timeout,
-                allow_redirects=False, stream=False)
+                allow_redirects=False, stream=stream)
             if 300 <= response.status_code < 400:
                 raise AudioProductionError("TTS-Story asset redirect bị chặn để bảo vệ API key.")
             response.raise_for_status()
