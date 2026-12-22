@@ -1,0 +1,143 @@
+import json
+import types
+
+import pytest
+import requests
+
+from storyfactory import core
+from storyfactory.audio_production import (
+    AudioProductionError, TTSStoryClient, format_manuscript, validate_tts_url,
+)
+
+
+def test_tts_url_requires_https_for_remote_hosts():
+    assert validate_tts_url("http://127.0.0.1:5000/") == "http://127.0.0.1:5000"
+    assert validate_tts_url("http://localhost:5000") == "http://localhost:5000"
+    assert validate_tts_url("https://tts.example.com/") == "https://tts.example.com"
+    with pytest.raises(ValueError, match="HTTPS"):
+        validate_tts_url("http://tts.example.com")
+    with pytest.raises(ValueError, match="đăng nhập"):
+        validate_tts_url("https://user:pass@tts.example.com")
+
+
+def test_format_manuscript_keeps_chapter_boundaries_and_skips_empty():
+    result = format_manuscript([
+        {"chapter_number": 1, "title": "Mở đầu", "content": "Nội dung chương một."},
+        {"chapter_number": 2, "title": "Tiếp nối", "content": ""},
+        {"chapter_number": 3, "title": "Cao trào", "content": "Nội dung chương ba."},
+    ], "Truyện thử")
+    assert result.startswith("Truyện thử")
+    assert "[chapter] Chapter 1: Mở đầu [/chapter]" in result
+    assert "[chapter] Chapter 3: Cao trào [/chapter]" in result
+    assert "Nội dung chương ba." in result
+    assert "Chapter 2" not in result
+
+
+def test_tts_client_adds_api_key_and_queues_multispeaker_job(monkeypatch):
+    captured = {}
+
+    class Response:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"job_id": "job_123", "status": "queued"}
+
+    class Session:
+        def __init__(self):
+            self.headers = {}
+
+        def request(self, method, url, **kwargs):
+            captured.update({"method": method, "url": url, "kwargs": kwargs, "headers": self.headers})
+            return Response()
+
+    client = TTSStoryClient("http://127.0.0.1:5000", "secret")
+    client.session = Session()
+    result = client.generate(
+        "[narrator]Hello[/narrator][alice]Hi[/alice]",
+        "kokoro",
+        {
+            "narrator": {"voice": "af_bella", "lang_code": "a"},
+            "alice": {"voice": "af_sarah", "lang_code": "a"},
+        },
+        output_format="mp3",
+    )
+    assert result["job_id"] == "job_123"
+    assert captured["method"] == "POST"
+    assert captured["url"].endswith("/api/generate")
+    assert captured["headers"]["X-TTS-Story-API-Key"] == "secret"
+    payload = captured["kwargs"]["json"]
+    assert payload["tts_engine"] == "kokoro"
+    assert payload["voice_assignments"]["alice"]["voice"] == "af_sarah"
+    assert payload["split_by_chapter"] is True
+    assert payload["generate_full_story"] is True
+
+
+def test_tts_client_rejects_missing_job_id_without_retry(monkeypatch):
+    class Response:
+        def raise_for_status(self):
+            return None
+        def json(self):
+            return {"success": True}
+    class Session:
+        headers = {}
+        def request(self, *args, **kwargs):
+            return Response()
+    client = TTSStoryClient()
+    client.session = Session()
+    with pytest.raises(AudioProductionError, match="job_id"):
+        client.generate("Hello", "kokoro", {"default": {"voice": "af_bella"}})
+
+
+def test_tts_client_rejects_unsafe_job_ids():
+    client = TTSStoryClient()
+    with pytest.raises(ValueError, match="job ID"):
+        client.job_details("../secret")
+    with pytest.raises(ValueError, match="job ID"):
+        client.download("a/b", "audio.mp3")
+
+
+def test_tts_client_download_is_atomic_and_rejects_empty_payload(tmp_path):
+    class Response:
+        def __init__(self, chunks):
+            self.chunks = chunks
+            self.closed = False
+        def raise_for_status(self):
+            return None
+        def iter_content(self, chunk_size):
+            return iter(self.chunks)
+        def close(self):
+            self.closed = True
+    client = TTSStoryClient()
+    good = Response([b"audio", b"bytes"])
+    client._request = lambda *args, **kwargs: good
+    target = tmp_path / "book.mp3"
+    assert client.download("job-1", target) == target
+    assert target.read_bytes() == b"audiobytes"
+    assert good.closed
+    empty = Response([b""])
+    client._request = lambda *args, **kwargs: empty
+    with pytest.raises(AudioProductionError, match="rỗng"):
+        client.download("job-2", target)
+    assert target.read_bytes() == b"audiobytes"
+    assert not target.with_name(target.name + ".download-tmp").exists()
+
+
+def test_audio_production_records_are_project_scoped_and_updateable(tmp_path, monkeypatch):
+    monkeypatch.setattr(core, "DB_PATH", tmp_path / "data" / "storyfactory.sqlite3")
+    monkeypatch.setattr(core, "STYLE_PATH", tmp_path / "style.md")
+    core.STYLE_PATH.write_text("Style", encoding="utf-8")
+    project_id = core.create_project("Audio", "Fantasy", "Premise")
+    story_id = core.create_story(project_id, "Book", "inspired")
+    record_id = core.create_audio_production(
+        story_id, "tts-story", "http://127.0.0.1:5000", "job-1",
+        metadata={"voice_count": 2})
+    assert core.update_audio_production(
+        record_id, status="completed", output_path="audio_productions/book.mp3")
+    rows = core.list_audio_productions(story_id)
+    assert rows[0]["status"] == "completed"
+    assert rows[0]["job_id"] == "job-1"
+    assert rows[0]["output_path"].endswith(".mp3")
+    assert json.loads(rows[0]["metadata_json"])["voice_count"] == 2
+    with pytest.raises(ValueError, match="trạng thái"):
+        core.update_audio_production(record_id, status="unknown")
