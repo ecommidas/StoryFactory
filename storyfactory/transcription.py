@@ -68,6 +68,7 @@ class FasterWhisperAdapter:
                 [str(self.python_executable), str(self.runner_path)],
                 input=json.dumps(payload, ensure_ascii=False),
                 capture_output=True, text=True, encoding="utf-8",
+                env={**os.environ, "PYTHONIOENCODING": "utf-8"},
                 timeout=self.timeout_seconds, check=False,
             )
         except subprocess.TimeoutExpired as exc:
@@ -130,6 +131,12 @@ class OpenAIWhisperAdapter:
                         "start": float(item.get("start", 0.0)),
                         "end": float(item.get("end", 0.0)),
                         "text": str(item.get("text", "")).strip(),
+                    })
+                elif hasattr(item, "text"):
+                    segments.append({
+                        "start": float(getattr(item, "start", 0.0)),
+                        "end": float(getattr(item, "end", 0.0)),
+                        "text": str(getattr(item, "text", "")).strip(),
                     })
             text = str(getattr(response, "text", "") or "").strip()
             if not text:
