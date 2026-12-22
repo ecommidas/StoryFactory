@@ -153,4 +153,4 @@ def test_story_blueprint_analyzer_validates_schema_and_chapter_count(monkeypatch
     with pytest.raises(RuntimeError, match="thay vì 3"):
         writer.analyze_story_blueprint(
             "A lighthouse keeper hears a signal.", "Mystery", "inspired", "Style",
-            "key", chapter_count=2)
+            "key", chapter_count=3)
