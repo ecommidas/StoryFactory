@@ -10,8 +10,6 @@ from storyfactory.core import (
 from storyfactory.writer import analyze_source, create_short_version, generate_outline, summarize_chapter, write_chapter
 from storyfactory.providers import PROVIDERS, load_keys, save_keys
 from storyfactory.benchmark import run_benchmark
-from storyfactory.core import APP_DIR
-from storyfactory.integrations import EngineRegistry
 
 st.set_page_config(page_title="Story Factory", page_icon="📚", layout="wide")
 st.title("📚 Story Factory")
@@ -44,15 +42,6 @@ with st.sidebar:
             if keys.get("gemini", "").strip():
                 save_api_key(keys["gemini"])
             st.success("Đã lưu cấu hình provider cục bộ.")
-
-with st.sidebar.expander("Engine Manager · Tình trạng module", expanded=False):
-    registry = EngineRegistry(APP_DIR / "engines")
-    for engine in registry.all_health():
-        label = "Đã cài" if engine["installed"] else "Chưa cài"
-        st.markdown(f"**{engine['display_name']}** · {label}")
-        st.caption(engine["message"])
-        st.caption("Capabilities: " + ", ".join(engine["capabilities"]))
-        st.markdown(f"[GitHub source]({registry.ENGINE_SPECS[engine['engine_id']]['repository']})")
 
 writer_tab, source_tab, manuscript_tab, style_tab, benchmark_tab = st.tabs(
     ["✍️ Sáng tác truyện", "📚 Nguồn & phân tích", "🎧 Bản Full / Short", "Global Style", "🏁 So sánh AI"]
@@ -124,6 +113,8 @@ with source_tab:
         selected = st.selectbox("Bản thảo", labels, key="source_story")
         story_id = stories[labels.index(selected)]["id"]
         story = get_story(story_id)
+        project = get_project(story["project_id"])
+        project_style = project.get("style_snapshot") or style
         source_text = st.text_area("Dán transcript / nội dung nguồn / ghi chú", value=story["source_text"], height=220,
                                    help="Bản đầu nhận văn bản dán vào. Nhập URL và tự động chuyển audio thành transcript sẽ bổ sung sau.")
         if st.button("Lưu nguồn"):
@@ -132,7 +123,7 @@ with source_tab:
         if st.button("Phân tích nguồn bằng Gemini", type="primary", disabled=not api_key.strip()):
             try:
                 update_story_source(story_id, source_text)
-                result = analyze_source(source_text, story["mode"], style, api_key)
+                result = analyze_source(source_text, story["mode"], project_style, api_key)
                 update_story_analysis(story_id, result)
                 st.success("Phân tích hoàn tất.")
                 st.rerun()
@@ -147,7 +138,7 @@ with source_tab:
         if st.button("Tạo outline bằng Gemini", type="primary", disabled=not api_key.strip()):
             try:
                 outline = generate_outline(premise, project["genre"], story["mode"], story["source_analysis"],
-                                           style, api_key, chapter_count=count)
+                                           project_style, api_key, chapter_count=count)
                 update_story_outline(story_id, json.dumps(outline, ensure_ascii=False), outline["title"])
                 st.success("Đã tạo outline.")
                 st.rerun()
@@ -174,6 +165,8 @@ with manuscript_tab:
         selected = st.selectbox("Bản thảo", labels, key="manuscript_story")
         story_id = stories[labels.index(selected)]["id"]
         story = get_story(story_id)
+        project = get_project(story["project_id"])
+        project_style = project.get("style_snapshot") or style
         if not story["outline_json"]:
             st.warning("Tạo outline trước.")
         else:
@@ -187,7 +180,7 @@ with manuscript_tab:
             if st.button("Viết chương bằng Gemini", type="primary", disabled=not api_key.strip()):
                 try:
                     previous = [saved[n]["summary"] for n in sorted(saved) if n < number]
-                    content = write_chapter(outline, number, previous, style, api_key, target_words=int(target))
+                    content = write_chapter(outline, number, previous, project_style, api_key, target_words=int(target))
                     summary = summarize_chapter(content, api_key)
                     spec = next(c for c in outline["chapters"] if int(c["number"]) == number)
                     save_chapter(story_id, number, spec["title"], summary, content)
