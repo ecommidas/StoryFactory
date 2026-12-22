@@ -44,6 +44,9 @@ jobs:
             launcher.py
           Copy-Item app.py dist/StoryFactory/app.py
           Copy-Item config dist/StoryFactory/config -Recurse
+          Copy-Item .streamlit dist/StoryFactory/.streamlit -Recurse
+          Copy-Item setup_transcription_local.bat dist/StoryFactory/setup_transcription_local.bat
+          Copy-Item engines/transcription dist/StoryFactory/engines/transcription -Recurse
       - name: Prepare portable data directory
         shell: pwsh
         run: |
