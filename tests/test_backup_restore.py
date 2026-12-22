@@ -1,0 +1,57 @@
+import sqlite3, zipfile
+import pytest
+from storyfactory import backup, core
+
+def setup_data(tmp_path, monkeypatch):
+    db = tmp_path / "data" / "storyfactory.sqlite3"
+    style = tmp_path / "config" / "global_style" / "style_bible.md"
+    monkeypatch.setattr(core, "DB_PATH", db)
+    monkeypatch.setattr(core, "STYLE_PATH", style)
+    style.parent.mkdir(parents=True)
+    style.write_text("Original global style", encoding="utf-8")
+    project = core.create_project("Project A", "Fantasy", "Premise A")
+    story = core.create_story(project, "Story A", "inspired")
+    core.save_chapter(story, 1, "Chapter 1", "Summary", "Chapter body")
+    core.record_generation(task_type="test", provider_id="gemini", model_id="model-x",
+        prompt_hash="a" * 64, status="success", story_id=story)
+    return db, style, project, story
+
+def test_backup_restore_round_trip_includes_generation_history_and_style(tmp_path, monkeypatch):
+    db, style, project, story = setup_data(tmp_path, monkeypatch)
+    archive = backup.create_backup(db, style, tmp_path / "backups")
+    with zipfile.ZipFile(archive) as z:
+        assert set(z.namelist()) == {backup.DB_ARCHIVE_PATH, backup.STYLE_ARCHIVE_PATH, backup.MANIFEST_PATH}
+        assert not any("key" in n.lower() or "provider_keys" in n for n in z.namelist())
+    core.save_chapter(story, 1, "Changed", "Changed", "Changed body")
+    style.write_text("Changed style", encoding="utf-8")
+    safety = backup.restore_backup(archive, db, style, tmp_path / "backups")
+    assert safety.exists()
+    assert core.list_chapters(story)[0]["content"] == "Chapter body"
+    assert len(core.list_generation_records(story)) == 1
+    assert style.read_text(encoding="utf-8") == "Original global style"
+    with sqlite3.connect(db) as conn:
+        assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+
+def test_invalid_archive_does_not_modify_data_or_create_safety_backup(tmp_path, monkeypatch):
+    db, style, project, story = setup_data(tmp_path, monkeypatch)
+    bad = tmp_path / "bad.zip"; bad.write_bytes(b"not a zip")
+    with pytest.raises(ValueError):
+        backup.restore_backup(bad, db, style, tmp_path / "backups")
+    assert core.get_project(project)["name"] == "Project A"
+    assert core.list_chapters(story)[0]["content"] == "Chapter body"
+    assert style.read_text(encoding="utf-8") == "Original global style"
+    assert not (tmp_path / "backups").exists()
+
+def test_tampered_backup_rejected_before_active_files_change(tmp_path, monkeypatch):
+    db, style, project, story = setup_data(tmp_path, monkeypatch)
+    good = backup.create_backup(db, style, tmp_path / "backups")
+    tampered = tmp_path / "tampered.zip"
+    with zipfile.ZipFile(good) as src, zipfile.ZipFile(tampered, "w") as dst:
+        for name in src.namelist():
+            data = src.read(name)
+            if name == backup.STYLE_ARCHIVE_PATH: data += b"tampered"
+            dst.writestr(name, data)
+    with pytest.raises(ValueError, match="checksum"):
+        backup.restore_backup(tampered, db, style, tmp_path / "backups")
+    assert core.get_project(project)["name"] == "Project A"
+    assert style.read_text(encoding="utf-8") == "Original global style"
