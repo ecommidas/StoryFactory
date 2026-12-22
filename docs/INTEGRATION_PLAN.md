@@ -55,4 +55,5 @@
 - Generated audio is stored under `data/audio_productions/` and included in checksum-validated Story Factory backups.
 - Upstream TTS-Story code is Apache-2.0, while TTS models, weights, voices, and provider services retain separate licenses/terms.
 - Setup and use: `docs/AUDIO_PRODUCTION.md`.
-- Completed in the audio chapter-export increment: chapter ZIP download plus M4B request, progress refresh and local download.\n- Remaining: per-chunk preview/retry/repair, chapter stitching and duration checks, plus a full end-to-end synthesis test with a configured real TTS engine.
+- Completed in the audio chapter-export increment: chapter ZIP download plus M4B request, progress refresh and local download.\n- Completed in the chunk-review increment: completed-job review restore, chunk list/preview, targeted chunk regeneration, and chapter/Full Story rebuild.
+- Remaining: chunk-level FX preview/editing, speaker-wide bulk regeneration, duration checks, and a full end-to-end synthesis test with a configured real TTS engine.
