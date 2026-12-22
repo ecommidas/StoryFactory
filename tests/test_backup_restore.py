@@ -115,3 +115,23 @@ def test_backup_restore_round_trip_includes_generated_audiobook(tmp_path, monkey
     backup.restore_backup(archive, db, style, tmp_path / "backups")
     assert audio_file.read_bytes() == b"generated audiobook bytes"
     assert core.list_audio_productions(story)[0]["id"] == production_id
+
+
+
+def test_tampered_generated_audio_rejected_before_restore(tmp_path, monkeypatch):
+    db, style, project, story, media_file = setup_data(tmp_path, monkeypatch)
+    audio_dir = db.parent / "audio_productions" / f"story_{story}"
+    audio_dir.mkdir(parents=True)
+    audio_file = audio_dir / "book.mp3"
+    audio_file.write_bytes(b"valid generated audio")
+    good = backup.create_backup(db, style, tmp_path / "backups")
+    tampered = tmp_path / "tampered-audio.zip"
+    with zipfile.ZipFile(good) as src, zipfile.ZipFile(tampered, "w") as dst:
+        for name in src.namelist():
+            data = src.read(name)
+            if name.startswith(backup.AUDIO_ARCHIVE_PREFIX):
+                data += b"tampered"
+            dst.writestr(name, data)
+    with pytest.raises(ValueError, match="Audio trong backup không khớp checksum"):
+        backup.restore_backup(tampered, db, style, tmp_path / "backups")
+    assert audio_file.read_bytes() == b"valid generated audio"
