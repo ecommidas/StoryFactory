@@ -17,7 +17,7 @@ def test_schema_migration_is_idempotent_and_preserves_old_data(tmp_path, monkeyp
     with core.connect() as conn:
         conn.execute("INSERT INTO generation_records (task_type,provider_id,model_id,prompt_hash,status,created_at) VALUES ('old','x','m','h','success','now')")
     with core.connect() as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 4
         assert conn.execute("SELECT COUNT(*) FROM projects WHERE id=?", (project_id,)).fetchone()[0] == 1
         assert conn.execute("SELECT COUNT(*) FROM stories WHERE id=?", (story_id,)).fetchone()[0] == 1
         assert conn.execute("SELECT COUNT(*) FROM generation_records").fetchone()[0] == 1
@@ -95,3 +95,62 @@ def test_source_library_rejects_unknown_project(tmp_path, monkeypatch):
     import pytest
     with pytest.raises(ValueError, match="Không tìm thấy dự án"):
         core.add_source_document(999999, document)
+
+
+def test_story_blueprint_persists_and_requires_explicit_approval(tmp_path, monkeypatch):
+    _, story_id = _isolated_db(tmp_path, monkeypatch)
+    blueprint = {
+        "title": "The Glass Harbor", "logline": "A keeper uncovers a secret.",
+        "core_premise": "A lighthouse keeper investigates a signal.",
+        "synopsis": "A complete story synopsis.",
+        "characters": [{"name": "Mira", "arc": "Learns to trust"}],
+        "chapter_beats": [{"number": 1, "title": "Signal", "purpose": "Inciting event"}],
+    }
+    draft = core.save_story_blueprint(
+        story_id, blueprint, "source-hash", "style-hash", "gemini", "model-x", "draft")
+    assert draft["status"] == "draft"
+    assert json.loads(draft["content_json"])["title"] == "The Glass Harbor"
+    approved = core.save_story_blueprint(
+        story_id, blueprint, "source-hash", "style-hash", "gemini", "model-x", "approved")
+    assert approved["status"] == "approved"
+    assert core.get_story_blueprint(story_id)["source_hash"] == "source-hash"
+
+
+def test_story_blueprint_rejects_invalid_json_and_status(tmp_path, monkeypatch):
+    import pytest
+    _, story_id = _isolated_db(tmp_path, monkeypatch)
+    with pytest.raises(json.JSONDecodeError):
+        core.save_story_blueprint(story_id, "{broken", "source")
+    with pytest.raises(ValueError, match="Trạng thái"):
+        core.save_story_blueprint(story_id, {"title": "X"}, "source", status="published")
+
+
+def test_story_blueprint_analyzer_validates_schema_and_chapter_count(monkeypatch):
+    blueprint = {
+        "title": "The Glass Harbor", "logline": "A keeper uncovers a secret.",
+        "core_premise": "A lighthouse keeper investigates a signal.",
+        "synopsis": "A complete synopsis.",
+        "characters": [{"name": "Mira"}], "plot_structure": [{"act": "I"}],
+        "chapter_beats": [
+            {"number": 1, "title": "Signal", "purpose": "Begin", "conflict": "Doubt",
+             "turning_point": "A light appears", "hook": "Who sent it?"},
+            {"number": 2, "title": "Fog", "purpose": "Investigate", "conflict": "Danger",
+             "turning_point": "The map changes", "hook": "A door opens"},
+            {"number": 3, "title": "The Keeper", "purpose": "Reveal", "conflict": "Distrust",
+             "turning_point": "The sender is found", "hook": "A second signal begins"},
+        ],
+    }
+    monkeypatch.setattr("storyfactory.providers.generate", lambda *a, **k: json.dumps(blueprint))
+    result = writer.analyze_story_blueprint(
+        "A lighthouse keeper hears a signal.", "Mystery", "inspired", "Style",
+        "key", chapter_count=3)
+    assert len(result["chapter_beats"]) == 3
+    assert result["chapter_beats"][1]["number"] == 2
+
+    blueprint["chapter_beats"] = blueprint["chapter_beats"][:2]
+    monkeypatch.setattr("storyfactory.providers.generate", lambda *a, **k: json.dumps(blueprint))
+    import pytest
+    with pytest.raises(RuntimeError, match="thay vì 3"):
+        writer.analyze_story_blueprint(
+            "A lighthouse keeper hears a signal.", "Mystery", "inspired", "Style",
+            "key", chapter_count=3)

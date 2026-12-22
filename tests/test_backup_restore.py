@@ -18,6 +18,10 @@ def setup_data(tmp_path, monkeypatch):
         "name": "source.txt", "kind": "text", "text": "Source content",
         "sha256": "c" * 64, "byte_size": 14,
     })
+    core.save_story_blueprint(story, {
+        "title": "Blueprint", "logline": "Logline", "core_premise": "Premise",
+        "synopsis": "Synopsis", "chapter_beats": [{"number": 1, "title": "Start"}],
+    }, "source-hash", "style-hash", "gemini", "model-x", "approved")
     return db, style, project, story
 
 def test_backup_restore_round_trip_includes_generation_history_and_style(tmp_path, monkeypatch):
@@ -33,6 +37,7 @@ def test_backup_restore_round_trip_includes_generation_history_and_style(tmp_pat
     assert core.list_chapters(story)[0]["content"] == "Chapter body"
     assert len(core.list_generation_records(story)) == 1
     assert core.list_source_documents(project)[0]["text_content"] == "Source content"
+    assert core.get_story_blueprint(story)["status"] == "approved"
     assert style.read_text(encoding="utf-8") == "Original global style"
     with sqlite3.connect(db) as conn:
         assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"

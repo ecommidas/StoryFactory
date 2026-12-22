@@ -73,7 +73,19 @@ def connect():
         UNIQUE(project_id, sha256))""")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_source_documents_project ON source_documents(project_id, id DESC)")
 
-    conn.execute("PRAGMA user_version = 3")
+    conn.execute("""CREATE TABLE IF NOT EXISTS story_blueprints (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        story_id INTEGER NOT NULL UNIQUE,
+        content_json TEXT NOT NULL,
+        source_hash TEXT NOT NULL,
+        style_hash TEXT NOT NULL DEFAULT '',
+        provider_id TEXT NOT NULL DEFAULT '',
+        model_id TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'draft',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY(story_id) REFERENCES stories(id))""")
+    conn.execute("PRAGMA user_version = 4")
     conn.commit()
     return conn
 
@@ -296,3 +308,32 @@ def delete_source_document(source_id):
         cur = conn.execute("DELETE FROM source_documents WHERE id=?", (int(source_id),))
         return cur.rowcount > 0
 
+
+
+def save_story_blueprint(story_id, content_json, source_hash, style_hash="",
+                         provider_id="", model_id="", status="draft"):
+    if status not in {"draft", "approved"}:
+        raise ValueError("Trạng thái Blueprint không hợp lệ.")
+    payload = json.loads(content_json) if isinstance(content_json, str) else content_json
+    if not isinstance(payload, dict):
+        raise ValueError("Story Blueprint phải là JSON object.")
+    serialized = json.dumps(payload, ensure_ascii=False)
+    now = datetime.now(timezone.utc).isoformat()
+    with connect() as conn:
+        conn.execute("""INSERT INTO story_blueprints
+            (story_id,content_json,source_hash,style_hash,provider_id,model_id,status,created_at,updated_at)
+            VALUES (?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(story_id) DO UPDATE SET
+            content_json=excluded.content_json, source_hash=excluded.source_hash,
+            style_hash=excluded.style_hash, provider_id=excluded.provider_id,
+            model_id=excluded.model_id, status=excluded.status, updated_at=excluded.updated_at""",
+            (int(story_id), serialized, str(source_hash), str(style_hash),
+             str(provider_id), str(model_id), status, now, now))
+        row = conn.execute("SELECT * FROM story_blueprints WHERE story_id=?", (int(story_id),)).fetchone()
+        return dict(row)
+
+
+def get_story_blueprint(story_id):
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM story_blueprints WHERE story_id=?", (int(story_id),)).fetchone()
+        return dict(row) if row else None

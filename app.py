@@ -1,3 +1,4 @@
+import hashlib
 import json
 from pathlib import Path
 import streamlit as st
@@ -11,8 +12,9 @@ from storyfactory.core import (
     save_benchmark_run, list_benchmark_runs, list_generation_records,
     add_source_document, list_source_documents, get_source_document,
     update_source_document_text, delete_source_document,
+    save_story_blueprint, get_story_blueprint,
 )
-from storyfactory.writer import analyze_source, create_short_version, generate_outline, summarize_chapter, write_chapter
+from storyfactory.writer import analyze_source, analyze_story_blueprint, create_short_version, generate_outline, summarize_chapter, write_chapter
 from storyfactory.providers import PROVIDERS, load_keys, save_keys
 from storyfactory.benchmark import run_benchmark
 from storyfactory.core import APP_DIR
@@ -287,11 +289,58 @@ with source_tab:
         if story["source_analysis"]:
             st.markdown("#### Phân tích")
             st.markdown(story["source_analysis"])
-        premise = st.text_area("Premise tạo outline", value=st.session_state.get(f"premise_for_{story_id}", project["premise"]), height=100)
-        count = int(st.session_state.get(f"chapters_for_{story_id}", 8))
-        if st.button("Tạo outline bằng AI", type="primary", disabled=not writer_ready):
+        st.markdown("### 4. Story Blueprint · Hồ sơ phát triển truyện")
+        st.caption("Phân tích cấu trúc, nhân vật, thế giới, nhịp truyện và từng chapter beat. Bạn có thể chỉnh sửa và xác nhận trước khi tạo outline.")
+        blueprint = get_story_blueprint(story_id)
+        current_source_hash = hashlib.sha256(source_text.encode("utf-8")).hexdigest()
+        blueprint_current = bool(blueprint and blueprint["source_hash"] == current_source_hash and blueprint["style_hash"] == project["style_hash"])
+        if st.button("Tạo Story Blueprint bằng AI", type="primary", disabled=(not writer_ready or not source_text.strip())):
             try:
-                outline = generate_outline(premise, project["genre"], story["mode"], story["source_analysis"],
+                update_story_source(story_id, source_text)
+                data = analyze_story_blueprint(
+                    source_text, project["genre"], story["mode"], project_style, writer_api_key,
+                    model=writer_model, chapter_count=int(st.session_state.get(f"chapters_for_{story_id}", 8)),
+                    source_analysis=story["source_analysis"], provider_id=writer_provider,
+                    generation_context={"project_id": project["id"], "story_id": story_id, "style_hash": project["style_hash"]})
+                save_story_blueprint(story_id, data, current_source_hash, project["style_hash"], writer_provider, writer_model, "draft")
+                st.success("Đã tạo Story Blueprint ở trạng thái nháp. Hãy kiểm tra và xác nhận.")
+                st.rerun()
+            except Exception as exc:
+                st.error(f"Phân tích Story Blueprint thất bại: {exc}")
+        blueprint = get_story_blueprint(story_id)
+        blueprint_current = bool(blueprint and blueprint["source_hash"] == current_source_hash and blueprint["style_hash"] == project["style_hash"])
+        if blueprint:
+            if not blueprint_current:
+                st.warning("Nguồn hoặc Global Style đã thay đổi. Blueprint cũ không còn hợp lệ; hãy phân tích lại.")
+            else:
+                st.caption(f"Model: {blueprint['provider_id']} / {blueprint['model_id']} · Cập nhật: {blueprint['updated_at'][:19]}")
+                st.write("Trạng thái: " + ("Đã xác nhận" if blueprint["status"] == "approved" else "Bản nháp — cần duyệt"))
+                blueprint_text = st.text_area("Story Blueprint (JSON có thể chỉnh sửa)", value=blueprint["content_json"], height=420, key=f"blueprint_editor_{story_id}_{blueprint['updated_at']}")
+                if st.button("Lưu và xác nhận Story Blueprint", key=f"approve_blueprint_{story_id}"):
+                    try:
+                        edited = json.loads(blueprint_text)
+                        required_fields = ("title", "logline", "core_premise", "synopsis")
+                        if not isinstance(edited, dict) or any(not isinstance(edited.get(k), str) or not edited[k].strip() for k in required_fields):
+                            raise ValueError("Blueprint cần có title, logline, core_premise và synopsis.")
+                        if not isinstance(edited.get("chapter_beats"), list) or not edited["chapter_beats"]:
+                            raise ValueError("Blueprint cần có chapter_beats.")
+                        save_story_blueprint(story_id, edited, current_source_hash, project["style_hash"], blueprint["provider_id"], blueprint["model_id"], "approved")
+                        st.success("Đã lưu và xác nhận Blueprint.")
+                        st.rerun()
+                    except Exception as exc:
+                        st.error(f"Không thể xác nhận Blueprint: {exc}")
+        premise_default = (json.loads(blueprint["content_json"]).get("core_premise", project["premise"]) if blueprint and blueprint_current else project["premise"])
+        premise = st.text_area("Premise tạo outline", value=st.session_state.get(f"premise_for_{story_id}", premise_default), height=100)
+        count = int(st.session_state.get(f"chapters_for_{story_id}", 8))
+        require_blueprint_approval = bool(blueprint and (not blueprint_current or blueprint["status"] != "approved"))
+        if require_blueprint_approval:
+            st.info("Hãy tạo lại hoặc xác nhận Story Blueprint trước khi tạo outline.")
+        if st.button("Tạo outline bằng AI", type="primary", disabled=(not writer_ready or require_blueprint_approval)):
+            try:
+                outline_context = story["source_analysis"]
+                if blueprint and blueprint_current and blueprint["status"] == "approved":
+                    outline_context += "\n\nApproved Story Blueprint (source of truth):\n" + blueprint["content_json"]
+                outline = generate_outline(premise, project["genre"], story["mode"], outline_context,
                                            project_style, writer_api_key, model=writer_model, chapter_count=count, provider_id=writer_provider, generation_context={"project_id": project["id"], "story_id": story_id, "style_hash": project["style_hash"]})
                 update_story_outline(story_id, json.dumps(outline, ensure_ascii=False), outline["title"])
                 st.success("Đã tạo outline.")
