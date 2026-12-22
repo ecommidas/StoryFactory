@@ -43,7 +43,7 @@ The adapter uses the documented TTS-Story API: `/api/system/status`, `/api/gener
    For multiple speakers, add one assignment per exact tag name. Voice IDs and language codes depend on the selected engine; use the voices available in your TTS-Story installation.
 5. Choose MP3/WAV/OGG, chapter splitting and optional Full Story output. Start with one representative chapter before generating a full book.
 
-Story Factory submits a job once and stores the returned job ID. Use **Cập nhật trạng thái** to poll; do not press Generate again just because a job is still running. Once complete, download the full audio file into `data/audio_productions/`. Chapter files and M4B packaging are handled by TTS-Story's Audio Library/export endpoints; the M4B action requests packaging from the upstream service.
+Story Factory submits a job once and stores the returned job ID. Use **Cập nhật trạng thái** to poll; do not press Generate again just because a job is still running. Once complete, download the full audio file and (when chapter splitting is enabled) a ZIP of chapter files into `data/audio_productions/`. For M4B, request packaging, refresh its progress, then download the completed `.m4b` file into the same local production folder.
 
 ## Privacy and cost
 
@@ -59,7 +59,7 @@ Story Factory submits a job once and stores the returned job ID. Use **Cập nh�
 - Chapter split / Full Story options.
 - Download and playback of the returned full audio file.
 - Request M4B packaging through the TTS-Story API.
-- The upstream app remains responsible for detailed chunk repair, voice auditions, voice libraries and chapter-level export management.
+- The upstream app remains responsible for detailed chunk repair, voice auditions, voice libraries, and per-chunk editing/rebuild workflows.
 
 
 The setup/launcher scripts are copied into the Windows Portable artifact. The TTS-Story source checkout, Python virtual environment, model files and caches remain outside the Story Factory EXE and are not uploaded as part of the Story Factory artifact.
