@@ -36,17 +36,22 @@ class _TextHTMLParser(HTMLParser):
         self.parts: list[str] = []
         self.hidden_depth = 0
 
+    def _append_boundary(self):
+        # Adjacent block tags (for example </h1><p>) share one separator.
+        if self.parts and not self.parts[-1].endswith("\n"):
+            self.parts.append("\n")
+
     def handle_starttag(self, tag, attrs):
         if tag in {"script", "style", "noscript", "svg"}:
             self.hidden_depth += 1
         elif not self.hidden_depth and tag in self.BLOCK_TAGS:
-            self.parts.append("\n")
+            self._append_boundary()
 
     def handle_endtag(self, tag):
         if tag in {"script", "style", "noscript", "svg"} and self.hidden_depth:
             self.hidden_depth -= 1
         elif not self.hidden_depth and tag in self.BLOCK_TAGS:
-            self.parts.append("\n")
+            self._append_boundary()
 
     def handle_data(self, data):
         if not self.hidden_depth:
