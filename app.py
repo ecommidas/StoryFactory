@@ -10,6 +10,8 @@ from storyfactory.core import (
 from storyfactory.writer import analyze_source, create_short_version, generate_outline, summarize_chapter, write_chapter
 from storyfactory.providers import PROVIDERS, load_keys, save_keys
 from storyfactory.benchmark import run_benchmark
+from storyfactory.core import APP_DIR
+from storyfactory.integrations import EngineRegistry
 
 st.set_page_config(page_title="Story Factory", page_icon="📚", layout="wide")
 st.title("📚 Story Factory")
@@ -29,7 +31,8 @@ with st.sidebar:
     st.caption("Key Gemini cũ vẫn được giữ nguyên trong data/.")
     with st.expander("Cấu hình các AI Provider"):
         keys = load_keys()
-        keys.setdefault("gemini", load_api_key())
+        if not keys.get("gemini"):
+            keys["gemini"] = load_api_key()
         for provider_id, cfg in PROVIDERS.items():
             if provider_id == "ollama":
                 st.caption("Ollama Local: cần cài Ollama và tải model; không cần API key.")
@@ -42,6 +45,25 @@ with st.sidebar:
             if keys.get("gemini", "").strip():
                 save_api_key(keys["gemini"])
             st.success("Đã lưu cấu hình provider cục bộ.")
+
+    writer_provider = st.selectbox(
+        "AI Provider cho sáng tác",
+        list(PROVIDERS.keys()),
+        format_func=lambda provider_id: PROVIDERS[provider_id]["label"],
+    )
+    writer_model = st.selectbox("Model sáng tác", PROVIDERS[writer_provider]["models"])
+    writer_api_key = keys.get(writer_provider, "")
+    writer_ready = writer_provider == "ollama" or bool(writer_api_key.strip())
+    st.caption(f"Model đang chọn: {writer_provider} / {writer_model}")
+
+with st.sidebar.expander("Engine Manager · Tình trạng module", expanded=False):
+    registry = EngineRegistry(APP_DIR / "engines")
+    for engine in registry.all_health():
+        label = "Đã cài" if engine["installed"] else "Chưa cài"
+        st.markdown(f"**{engine['display_name']}** · {label}")
+        st.caption(engine["message"])
+        st.caption("Capabilities: " + ", ".join(engine["capabilities"]))
+        st.markdown(f"[GitHub source]({registry.ENGINE_SPECS[engine['engine_id']]['repository']})")
 
 writer_tab, source_tab, manuscript_tab, style_tab, benchmark_tab = st.tabs(
     ["✍️ Sáng tác truyện", "📚 Nguồn & phân tích", "🎧 Bản Full / Short", "Global Style", "🏁 So sánh AI"]
@@ -87,7 +109,7 @@ with writer_tab:
             rights_ok = st.checkbox("Tôi sở hữu, được cấp phép hoặc đã xác minh tác phẩm thuộc phạm vi công cộng.")
         else:
             st.info("Chỉ học kỹ thuật kể chuyện ở mức khái quát; không sao chép nhân vật, cảnh hay chuỗi sự kiện đặc trưng.")
-        if st.button("Tạo bản thảo", type="primary", disabled=not api_key.strip()):
+        if st.button("Tạo bản thảo", type="primary", disabled=not writer_ready):
             if not premise.strip():
                 st.error("Hãy nhập mô tả truyện.")
             elif not rights_ok:
@@ -113,6 +135,8 @@ with source_tab:
         selected = st.selectbox("Bản thảo", labels, key="source_story")
         story_id = stories[labels.index(selected)]["id"]
         story = get_story(story_id)
+        project = get_project(story["project_id"])
+        project_style = project.get("style_snapshot") or style
         source_text = st.text_area("Dán transcript / nội dung nguồn / ghi chú", value=story["source_text"], height=220,
                                    help="Bản đầu nhận văn bản dán vào. Nhập URL và tự động chuyển audio thành transcript sẽ bổ sung sau.")
         if st.button("Lưu nguồn"):
@@ -121,7 +145,7 @@ with source_tab:
         if st.button("Phân tích nguồn bằng AI", type="primary", disabled=not api_key.strip()):
             try:
                 update_story_source(story_id, source_text)
-                result = analyze_source(source_text, story["mode"], style, api_key)
+                result = analyze_source(source_text, story["mode"], project_style, writer_api_key, model=writer_model, provider_id=writer_provider)
                 update_story_analysis(story_id, result)
                 st.success("Phân tích hoàn tất.")
                 st.rerun()
@@ -136,7 +160,7 @@ with source_tab:
         if st.button("Tạo outline bằng AI", type="primary", disabled=not api_key.strip()):
             try:
                 outline = generate_outline(premise, project["genre"], story["mode"], story["source_analysis"],
-                                           style, api_key, chapter_count=count)
+                                           project_style, writer_api_key, model=writer_model, chapter_count=count, provider_id=writer_provider)
                 update_story_outline(story_id, json.dumps(outline, ensure_ascii=False), outline["title"])
                 st.success("Đã tạo outline.")
                 st.rerun()
@@ -163,6 +187,8 @@ with manuscript_tab:
         selected = st.selectbox("Bản thảo", labels, key="manuscript_story")
         story_id = stories[labels.index(selected)]["id"]
         story = get_story(story_id)
+        project = get_project(story["project_id"])
+        project_style = project.get("style_snapshot") or style
         if not story["outline_json"]:
             st.warning("Tạo outline trước.")
         else:
@@ -176,8 +202,8 @@ with manuscript_tab:
             if st.button("Viết chương bằng AI", type="primary", disabled=not api_key.strip()):
                 try:
                     previous = [saved[n]["summary"] for n in sorted(saved) if n < number]
-                    content = write_chapter(outline, number, previous, style, api_key, target_words=int(target))
-                    summary = summarize_chapter(content, api_key)
+                    content = write_chapter(outline, number, previous, project_style, writer_api_key, model=writer_model, target_words=int(target), provider_id=writer_provider)
+                    summary = summarize_chapter(content, writer_api_key, model=writer_model, provider_id=writer_provider)
                     spec = next(c for c in outline["chapters"] if int(c["number"]) == number)
                     save_chapter(story_id, number, spec["title"], summary, content)
                     st.success(f"Đã lưu chương {number}.")
@@ -193,7 +219,7 @@ with manuscript_tab:
                 st.download_button("Tải bản Full (.md)", full, file_name=f"story-{story_id}-full.md")
                 if st.button("Rút gọn bản Full thành Short (<10 phút) bằng AI", type="primary", disabled=not api_key.strip()):
                     try:
-                        st.session_state[f"short_{story_id}"] = create_short_version(full, api_key)
+                        st.session_state[f"short_{story_id}"] = create_short_version(full, writer_api_key, model=writer_model, provider_id=writer_provider)
                     except Exception as exc:
                         st.error(f"Rút gọn thất bại: {exc}")
                 short = st.session_state.get(f"short_{story_id}")
