@@ -304,3 +304,30 @@ def test_chunk_audio_fetch_requires_same_job_static_audio_path():
         client.fetch_chunk_audio("job-1", "/static/audio/job-1/%2e%2e/secret.mp3")
     with pytest.raises(ValueError, match="đường dẫn"):
         client.fetch_chunk_audio("job-1", "https://evil.example/audio.mp3")
+
+
+def test_rebuilt_audio_asset_download_is_atomic(tmp_path):
+    client = TTSStoryClient()
+    captured = {}
+
+    class Response:
+        headers = {"Content-Type": "audio/mpeg"}
+        def iter_content(self, chunk_size):
+            return iter([b"rebuilt-", b"audio"])
+        def close(self):
+            captured["closed"] = True
+
+    response = Response()
+    def fake_static(path, *, stream=False):
+        captured.update({"path": path, "stream": stream})
+        return response
+
+    client._request_static = fake_static
+    target = tmp_path / "rebuilt.mp3"
+    result = client.download_static_audio(
+        "job-1", "/static/audio/job-1/chapters/chapter-1.mp3", target)
+    assert result == target
+    assert target.read_bytes() == b"rebuilt-audio"
+    assert captured["path"] == "/static/audio/job-1/chapters/chapter-1.mp3"
+    assert captured["stream"] is True
+    assert captured["closed"] is True
