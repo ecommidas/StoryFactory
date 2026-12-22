@@ -766,14 +766,21 @@ with audio_tab:
                                         key=f"tts_chunk_direction_{production['id']}_{chunk_id}")
                                     regen_tasks = review_state.get("regen_tasks") or {}
                                     chunk_task = regen_tasks.get(chunk_id) or {}
+                                    review_meta = review_state.get("review") or {}
+                                    has_active_regen = bool(review_meta.get("has_active_regen")) or any(
+                                        str(task.get("status", "")).lower() in {"queued", "running"}
+                                        for task in regen_tasks.values() if isinstance(task, dict))
                                     if chunk_task:
                                         st.caption(f"Trạng thái tạo lại: {chunk_task.get('status', 'unknown')} · {chunk_task.get('error') or ''}")
-                                    if st.button("Tạo lại riêng chunk này", type="primary", key=f"tts_regen_chunk_{production['id']}_{chunk_id}"):
+                                    if has_active_regen:
+                                        st.warning("Đang có chunk được tạo lại. Chờ hoàn tất và làm mới trạng thái trước khi rebuild để tránh ghép file cũ.")
+                                    if st.button("Tạo lại riêng chunk này", type="primary", disabled=has_active_regen, key=f"tts_regen_chunk_{production['id']}_{chunk_id}"):
                                         try:
                                             client.regenerate_chunk(
                                                 production["job_id"], chunk_id, edited_chunk_text,
                                                 delivery_instruction=edited_direction)
-                                            st.success("Đã gửi yêu cầu tạo lại chunk. Hãy làm mới trạng thái để nghe bản mới.")
+                                            st.session_state[review_key] = client.review_chunks(production["job_id"])
+                                            st.success("Đã gửi yêu cầu tạo lại chunk. Làm mới trạng thái để theo dõi.")
                                             st.rerun()
                                         except Exception as exc:
                                             st.error(f"Không tạo lại được chunk: {exc}")
@@ -781,7 +788,7 @@ with audio_tab:
                                     col_rebuild_chapter, col_rebuild_full = st.columns(2)
                                     with col_rebuild_chapter:
                                         if chapter_index is not None and st.button(
-                                            "Rebuild chapter này", key=f"tts_rebuild_chapter_{production['id']}_{chapter_index}"):
+                                            "Rebuild chapter này", disabled=has_active_regen, key=f"tts_rebuild_chapter_{production['id']}_{chapter_index}"):
                                             try:
                                                 result = client.rebuild_chapter(production["job_id"], int(chapter_index))
                                                 st.success("Đã rebuild chapter từ các chunk hiện tại.")
@@ -789,7 +796,7 @@ with audio_tab:
                                             except Exception as exc:
                                                 st.error(f"Rebuild chapter thất bại: {exc}")
                                     with col_rebuild_full:
-                                        if st.button("Rebuild Full Story", key=f"tts_rebuild_full_{production['id']}"):
+                                        if st.button("Rebuild Full Story", disabled=has_active_regen, key=f"tts_rebuild_full_{production['id']}"):
                                             try:
                                                 result = client.rebuild_full_story(production["job_id"])
                                                 st.success("Đã rebuild Full Story từ các chunk hiện tại.")
