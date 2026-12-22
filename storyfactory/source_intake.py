@@ -40,13 +40,13 @@ class _TextHTMLParser(HTMLParser):
         if tag in {"script", "style", "noscript", "svg"}:
             self.hidden_depth += 1
         elif not self.hidden_depth and tag in self.BLOCK_TAGS:
-            self.parts.append("\\n")
+            self.parts.append("\n")
 
     def handle_endtag(self, tag):
         if tag in {"script", "style", "noscript", "svg"} and self.hidden_depth:
             self.hidden_depth -= 1
         elif not self.hidden_depth and tag in self.BLOCK_TAGS:
-            self.parts.append("\\n")
+            self.parts.append("\n")
 
     def handle_data(self, data):
         if not self.hidden_depth:
@@ -76,9 +76,9 @@ def _clean_subtitles(text: str) -> str:
 
 def normalize_text(text: str) -> str:
     text = text.replace("\x00", "").replace("\r\n", "\n").replace("\r", "\n")
-    lines = [re.sub(r"[\\t ]+", " ", line).strip() for line in text.split("\n")]
+    lines = [re.sub(r"[\t ]+", " ", line).strip() for line in text.split("\n")]
     text = "\n".join(lines)
-    text = re.sub(r"\\n{3,}", "\\n\\n", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
     return text.strip()
 
 
@@ -93,7 +93,7 @@ def validate_source_url(url: str) -> str:
 
 
 def inspect_source_file(filename: str, data: bytes, *, max_bytes: int = MAX_SOURCE_BYTES) -> SourceDocument:
-    name = PurePosixPath((filename or "").replace("\\\\", "/")).name
+    name = PurePosixPath((filename or "").replace("\\", "/")).name
     if not name:
         raise ValueError("Thiếu tên file nguồn.")
     if not isinstance(data, bytes):
@@ -110,8 +110,7 @@ def inspect_source_file(filename: str, data: bytes, *, max_bytes: int = MAX_SOUR
         if suffix in {".html", ".htm"}:
             parser = _TextHTMLParser()
             parser.feed(raw)
-            raw = "".join(parser.parts)
-            raw = html.unescape(raw)
+            raw = html.unescape("".join(parser.parts))
         elif suffix in {".srt", ".vtt"}:
             raw = _clean_subtitles(raw)
         text = normalize_text(raw)
