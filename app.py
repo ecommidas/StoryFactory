@@ -157,7 +157,7 @@ with source_tab:
         project = get_project(story["project_id"])
         premise = st.text_area("Premise tạo outline", value=st.session_state.get(f"premise_for_{story_id}", project["premise"]), height=100)
         count = int(st.session_state.get(f"chapters_for_{story_id}", 8))
-        if st.button("Tạo outline bằng AI", type="primary", disabled=not api_key.strip()):
+        if st.button("Tạo outline bằng AI", type="primary", disabled=not writer_ready):
             try:
                 outline = generate_outline(premise, project["genre"], story["mode"], story["source_analysis"],
                                            project_style, writer_api_key, model=writer_model, chapter_count=count, provider_id=writer_provider)
@@ -199,7 +199,7 @@ with manuscript_tab:
             chosen = st.selectbox("Chương cần viết / viết lại", options)
             number = int(chosen.split(" · ", 1)[0])
             target = st.number_input("Số từ mục tiêu", 400, 3000, int(st.session_state.get(f"words_for_{story_id}", 1200)), 100)
-            if st.button("Viết chương bằng AI", type="primary", disabled=not api_key.strip()):
+            if st.button("Viết chương bằng AI", type="primary", disabled=not writer_ready):
                 try:
                     previous = [saved[n]["summary"] for n in sorted(saved) if n < number]
                     content = write_chapter(outline, number, previous, project_style, writer_api_key, model=writer_model, target_words=int(target), provider_id=writer_provider)
@@ -217,7 +217,7 @@ with manuscript_tab:
                 st.caption(f"Đã viết {len(chapters)}/{len(outline['chapters'])} chương.")
                 full = "\n\n".join(c["content"] for c in chapters)
                 st.download_button("Tải bản Full (.md)", full, file_name=f"story-{story_id}-full.md")
-                if st.button("Rút gọn bản Full thành Short (<10 phút) bằng AI", type="primary", disabled=not api_key.strip()):
+                if st.button("Rút gọn bản Full thành Short (<10 phút) bằng AI", type="primary", disabled=not writer_ready):
                     try:
                         st.session_state[f"short_{story_id}"] = create_short_version(full, writer_api_key, model=writer_model, provider_id=writer_provider)
                     except Exception as exc:
