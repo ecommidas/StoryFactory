@@ -163,3 +163,67 @@ def test_tts_client_blocks_redirects_to_protect_api_key():
     client.session = Session()
     with pytest.raises(AudioProductionError, match="redirect"):
         client.status()
+
+
+@pytest.mark.parametrize(
+    ("method_name", "endpoint", "content_type", "filename"),
+    [
+        ("download_chapters_zip", "/api/download/job-zip/zip", "application/zip", "chapters.zip"),
+        ("download_m4b", "/api/download/job-m4b/m4b", "audio/mp4", "book.m4b"),
+    ],
+)
+def test_chapter_zip_and_m4b_downloads_are_atomic(
+    tmp_path, method_name, endpoint, content_type, filename
+):
+    captured = {}
+
+    class Response:
+        status_code = 200
+        headers = {"Content-Type": content_type}
+
+        def raise_for_status(self):
+            return None
+
+        def iter_content(self, chunk_size):
+            return iter([b"audio-", b"payload"])
+
+        def close(self):
+            captured["closed"] = True
+
+    client = TTSStoryClient()
+    def fake_request(method, path, **kwargs):
+        captured.update({"method": method, "path": path, "kwargs": kwargs})
+        return Response()
+
+    client._request = fake_request
+    destination = tmp_path / filename
+    result = getattr(client, method_name)(
+        "job-zip" if method_name == "download_chapters_zip" else "job-m4b",
+        destination,
+    )
+    assert result == destination
+    assert destination.read_bytes() == b"audio-payload"
+    assert captured["method"] == "GET"
+    assert captured["path"] == endpoint
+    assert captured["kwargs"]["stream"] is True
+    assert captured["closed"] is True
+
+
+def test_binary_download_rejects_wrong_content_type_and_preserves_existing_file(tmp_path):
+    class Response:
+        status_code = 200
+        headers = {"Content-Type": "text/html"}
+        closed = False
+
+        def close(self):
+            self.closed = True
+
+    response = Response()
+    client = TTSStoryClient()
+    client._request = lambda *args, **kwargs: response
+    target = tmp_path / "book.m4b"
+    target.write_bytes(b"existing")
+    with pytest.raises(AudioProductionError, match="định dạng"):
+        client.download_m4b("job-1", target)
+    assert target.read_bytes() == b"existing"
+    assert response.closed
