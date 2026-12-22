@@ -63,6 +63,8 @@ def test_transcription_records_keep_success_and_error_history(tmp_path, monkeypa
     assert failed["status"] == "error"
     assert failed["error_message"] == "model unavailable"
     assert [r["id"] for r in core.list_transcription_records(source_id)] == [failed_id, record_id]
+    assert core.delete_source_document(source_id) is True
+    assert core.list_transcription_records(source_id) == []
 
 
 def test_faster_whisper_adapter_invokes_isolated_runner(tmp_path, monkeypatch):
@@ -157,5 +159,20 @@ def test_openai_adapter_rejects_files_over_api_limit(tmp_path):
     audio = tmp_path / "large.mp3"
     with audio.open("wb") as handle:
         handle.truncate(OpenAIWhisperAdapter.max_upload_bytes + 1)
+    with pytest.raises(TranscriptionError, match="25 MB"):
+        OpenAIWhisperAdapter("secret").transcribe(audio)
+
+
+
+def test_openai_adapter_enforces_25mb_limit_before_network_call(tmp_path, monkeypatch):
+    audio = tmp_path / "large.mp3"
+    with audio.open("wb") as handle:
+        handle.truncate(OpenAIWhisperAdapter.max_upload_bytes + 1)
+    def should_not_import(name, *args, **kwargs):
+        if name == "openai":
+            raise AssertionError("API should not be called for oversized file")
+        return __import__(name, *args, **kwargs)
+    import builtins
+    monkeypatch.setattr(builtins, "__import__", should_not_import)
     with pytest.raises(TranscriptionError, match="25 MB"):
         OpenAIWhisperAdapter("secret").transcribe(audio)
