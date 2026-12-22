@@ -25,7 +25,8 @@ class EngineRegistry:
         "tts_story": {
             "display_name": "TTS-Story",
             "directory": "tts-story",
-            "capabilities": ("multi_voice_tts", "chunk_repair", "mp3_export", "m4b_export"),
+            "capabilities": ("external_api_service", "multi_voice_tts", "chunk_repair", "mp3_export", "m4b_export"),
+            "installation_mode": "external_service",
             "repository": "https://github.com/Xerophayze/TTS-Story",
         },
         "transcription": {
@@ -45,6 +46,16 @@ class EngineRegistry:
         spec = self.ENGINE_SPECS[engine_id]
         root = self.engines_root / spec["directory"]
         marker = root / ".storyfactory-engine.json"
+        if spec.get("installation_mode") == "external_service":
+            return EngineHealth(
+                engine_id=engine_id,
+                display_name=spec["display_name"],
+                installed=False,
+                healthy=False,
+                version=None,
+                message="External service. Configure its URL in the Audio Production tab.",
+                capabilities=tuple(spec["capabilities"]),
+            )
         installed = root.is_dir() and marker.is_file()
         version = None
         message = "Not installed. Install this optional engine from Settings." 

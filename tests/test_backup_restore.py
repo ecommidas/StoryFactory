@@ -96,3 +96,67 @@ def test_tampered_audio_media_rejected_before_restore(tmp_path, monkeypatch):
     assert core.get_project(project)["name"] == "Project A"
     assert media_file.read_bytes() == b"source audio bytes"
     assert style.read_text(encoding="utf-8") == "Original global style"
+
+
+
+def test_backup_restore_round_trip_includes_generated_audiobook(tmp_path, monkeypatch):
+    db, style, project, story, media_file = setup_data(tmp_path, monkeypatch)
+    audio_dir = db.parent / "audio_productions" / f"story_{story}"
+    audio_dir.mkdir(parents=True)
+    audio_file = audio_dir / "production_1.mp3"
+    audio_file.write_bytes(b"generated audiobook bytes")
+    production_id = core.create_audio_production(
+        story, "kokoro", "http://127.0.0.1:5000", "job-1", status="completed",
+        output_path=f"audio_productions/story_{story}/production_1.mp3")
+    archive = backup.create_backup(db, style, tmp_path / "backups")
+    with zipfile.ZipFile(archive) as z:
+        assert any(n.startswith(backup.AUDIO_ARCHIVE_PREFIX) for n in z.namelist())
+    audio_file.unlink()
+    backup.restore_backup(archive, db, style, tmp_path / "backups")
+    assert audio_file.read_bytes() == b"generated audiobook bytes"
+    assert core.list_audio_productions(story)[0]["id"] == production_id
+
+
+
+def test_tampered_generated_audio_rejected_before_restore(tmp_path, monkeypatch):
+    db, style, project, story, media_file = setup_data(tmp_path, monkeypatch)
+    audio_dir = db.parent / "audio_productions" / f"story_{story}"
+    audio_dir.mkdir(parents=True)
+    audio_file = audio_dir / "book.mp3"
+    audio_file.write_bytes(b"valid generated audio")
+    good = backup.create_backup(db, style, tmp_path / "backups")
+    tampered = tmp_path / "tampered-audio.zip"
+    with zipfile.ZipFile(good) as src, zipfile.ZipFile(tampered, "w") as dst:
+        for name in src.namelist():
+            data = src.read(name)
+            if name.startswith(backup.AUDIO_ARCHIVE_PREFIX):
+                data += b"tampered"
+            dst.writestr(name, data)
+    with pytest.raises(ValueError, match="Audio trong backup không khớp checksum"):
+        backup.restore_backup(tampered, db, style, tmp_path / "backups")
+    assert audio_file.read_bytes() == b"valid generated audio"
+
+
+
+def test_restore_rolls_back_overwritten_audio_if_database_restore_fails(tmp_path, monkeypatch):
+    db, style, project, story, media_file = setup_data(tmp_path, monkeypatch)
+    audio_dir = db.parent / "audio_productions" / f"story_{story}"
+    audio_dir.mkdir(parents=True)
+    audio_file = audio_dir / "book.mp3"
+    audio_file.write_bytes(b"backup version")
+    archive = backup.create_backup(db, style, tmp_path / "backups")
+    audio_file.write_bytes(b"active version")
+    original_restore = backup._restore_database_snapshot
+    calls = {"count": 0}
+
+    def fail_once(source, destination):
+        if calls["count"] == 0:
+            calls["count"] += 1
+            raise RuntimeError("simulated database restore failure")
+        return original_restore(source, destination)
+
+    monkeypatch.setattr(backup, "_restore_database_snapshot", fail_once)
+    with pytest.raises(RuntimeError, match="simulated database restore failure"):
+        backup.restore_backup(archive, db, style, tmp_path / "backups")
+    assert audio_file.read_bytes() == b"active version"
+    assert core.get_project(project)["name"] == "Project A"

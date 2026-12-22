@@ -7,3 +7,6 @@ dist/
 data/*
 !data/.gitkeep
 engines/*/.storyfactory-engine.json
+
+# Optional external TTS-Story checkout and its large runtime
+engines/tts-story/

@@ -34,3 +34,11 @@ def test_registry_reports_local_transcription_install_marker(tmp_path):
     assert status.installed is True
     assert status.version == "1.0"
     assert "audio_transcription" in status.capabilities
+
+
+
+def test_tts_story_registry_marks_external_service(tmp_path):
+    status = EngineRegistry(tmp_path / "engines").health("tts_story")
+    assert status.installed is False
+    assert "External service" in status.message
+    assert "multi_voice_tts" in status.capabilities

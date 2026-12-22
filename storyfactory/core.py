@@ -107,7 +107,23 @@ def connect():
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
         FOREIGN KEY(story_id) REFERENCES stories(id))""")
-    conn.execute("PRAGMA user_version = 5")
+    conn.execute("""CREATE TABLE IF NOT EXISTS audio_productions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        story_id INTEGER NOT NULL,
+        engine_id TEXT NOT NULL,
+        service_url TEXT NOT NULL,
+        job_id TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'queued',
+        output_format TEXT NOT NULL DEFAULT 'mp3',
+        output_path TEXT NOT NULL DEFAULT '',
+        metadata_json TEXT NOT NULL DEFAULT '{}',
+        error_message TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY(story_id) REFERENCES stories(id)
+    )""")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_audio_productions_story ON audio_productions(story_id, id DESC)")
+    conn.execute("PRAGMA user_version = 6")
     conn.commit()
     return conn
 
@@ -406,3 +422,54 @@ def list_transcription_records(source_document_id):
         return [dict(row) for row in conn.execute(
             "SELECT * FROM transcription_records WHERE source_document_id=? ORDER BY id DESC",
             (int(source_document_id),))]
+
+
+
+def create_audio_production(story_id, engine_id, service_url, job_id="", status="queued",
+                            output_format="mp3", output_path="", metadata=None):
+    if status not in {"queued", "running", "completed", "error", "cancelled"}:
+        raise ValueError("Trạng thái audio production không hợp lệ.")
+    now = datetime.now(timezone.utc).isoformat()
+    with connect() as conn:
+        if not conn.execute("SELECT id FROM stories WHERE id=?", (int(story_id),)).fetchone():
+            raise ValueError("Không tìm thấy bản thảo.")
+        cur = conn.execute("""INSERT INTO audio_productions
+            (story_id,engine_id,service_url,job_id,status,output_format,output_path,metadata_json,created_at,updated_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?)""",
+            (int(story_id), str(engine_id), str(service_url), str(job_id), status,
+             str(output_format), str(output_path or ""), json.dumps(metadata or {}, ensure_ascii=False), now, now))
+        return int(cur.lastrowid)
+
+
+def update_audio_production(production_id, *, job_id=None, status=None, output_path=None,
+                            error_message=None, metadata=None):
+    allowed = {"queued", "running", "completed", "error", "cancelled"}
+    if status is not None and status not in allowed:
+        raise ValueError("Trạng thái audio production không hợp lệ.")
+    fields, values = [], []
+    for key, value in (("job_id", job_id), ("status", status),
+                       ("output_path", output_path), ("error_message", error_message)):
+        if value is not None:
+            fields.append(f"{key}=?")
+            values.append(str(value))
+    if metadata is not None:
+        fields.append("metadata_json=?")
+        values.append(json.dumps(metadata, ensure_ascii=False))
+    if not fields:
+        return False
+    fields.append("updated_at=?")
+    values.extend([datetime.now(timezone.utc).isoformat(), int(production_id)])
+    with connect() as conn:
+        cur = conn.execute(f"UPDATE audio_productions SET {', '.join(fields)} WHERE id=?", values)
+        return cur.rowcount > 0
+
+
+def list_audio_productions(story_id=None, limit=50):
+    with connect() as conn:
+        if story_id is None:
+            rows = conn.execute("SELECT * FROM audio_productions ORDER BY id DESC LIMIT ?", (int(limit),))
+        else:
+            rows = conn.execute(
+                "SELECT * FROM audio_productions WHERE story_id=? ORDER BY id DESC LIMIT ?",
+                (int(story_id), int(limit)))
+        return [dict(row) for row in rows]

@@ -47,6 +47,8 @@ jobs:
           Copy-Item .streamlit dist/StoryFactory/.streamlit -Recurse
           Copy-Item setup_transcription_local.bat dist/StoryFactory/setup_transcription_local.bat
           Copy-Item engines/transcription dist/StoryFactory/engines/transcription -Recurse
+          Copy-Item setup_tts_story.bat dist/StoryFactory/setup_tts_story.bat
+          Copy-Item start_tts_story.bat dist/StoryFactory/start_tts_story.bat
       - name: Prepare portable data directory
         shell: pwsh
         run: |

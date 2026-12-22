@@ -7,6 +7,8 @@ from storyfactory.backup import create_backup, restore_backup
 from storyfactory.source_intake import inspect_source_file, create_url_reference
 from storyfactory.media_storage import store_audio_file, resolve_media_path, delete_media_file
 from storyfactory.transcription import FasterWhisperAdapter, OpenAIWhisperAdapter
+from storyfactory.audio_production import TTSStoryClient, format_manuscript
+from storyfactory.secrets import get_secret, set_secret, delete_secret
 
 from storyfactory.core import (
     create_project, create_story, get_project, get_story, list_chapters, list_projects,
@@ -18,6 +20,7 @@ from storyfactory.core import (
     save_story_blueprint, get_story_blueprint,
     create_transcription_record, finish_transcription_record, fail_transcription_record,
     list_transcription_records,
+    create_audio_production, update_audio_production, list_audio_productions,
 )
 from storyfactory.writer import analyze_source, analyze_story_blueprint, create_short_version, generate_outline, summarize_chapter, write_chapter
 from storyfactory.providers import PROVIDERS, load_keys, save_keys
@@ -105,8 +108,9 @@ with st.sidebar.expander("Engine Manager · Tình trạng module", expanded=Fals
         st.caption("Capabilities: " + ", ".join(engine["capabilities"]))
         st.markdown(f"[GitHub source]({registry.ENGINE_SPECS[engine['engine_id']]['repository']})")
 
-writer_tab, source_tab, manuscript_tab, style_tab, benchmark_tab = st.tabs(
-    ["✍️ Sáng tác truyện", "📚 Nguồn & phân tích", "🎧 Bản Full / Short", "Global Style", "🏁 So sánh AI"]
+writer_tab, source_tab, manuscript_tab, audio_tab, style_tab, benchmark_tab = st.tabs(
+    ["✍️ Sáng tác truyện", "📚 Nguồn & phân tích", "🎧 Bản Full / Short",
+     "🔊 Audio Production", "Global Style", "🏁 So sánh AI"]
 )
 
 with writer_tab:
@@ -502,6 +506,167 @@ with manuscript_tab:
                     st.download_button("Tải bản Short (.md)", short, file_name=f"story-{story_id}-short.md")
     else:
         st.info("Chưa có bản thảo.")
+
+
+with audio_tab:
+    st.subheader("Audio Production · Tạo audiobook")
+    st.caption("Story Factory điều phối TTS-Story như một engine riêng. EXE chính không cài các model TTS nặng; bạn cài/chạy TTS-Story độc lập rồi kết nối qua API.")
+    with st.expander("1. Kết nối TTS-Story", expanded=True):
+        tts_url = st.text_input("TTS-Story URL", value=st.session_state.get("tts_story_url", "http://127.0.0.1:5000"), key="tts_story_url_input")
+        tts_key = st.text_input("Network API key (nếu đã bật bảo vệ API)", value=get_secret("tts_story_api_key") or "", type="password", key="tts_story_api_key_input")
+        c1, c2 = st.columns(2)
+        with c1:
+            if st.button("Kiểm tra kết nối", key="tts_check_connection"):
+                try:
+                    client = TTSStoryClient(tts_url, tts_key)
+                    status = client.status()
+                    st.session_state["tts_story_url"] = client.base_url
+                    st.session_state["tts_status"] = status
+                    st.success("Đã kết nối TTS-Story.")
+                except Exception as exc:
+                    st.error(f"Không kết nối được: {exc}")
+        with c2:
+            if st.button("Lưu API key an toàn", key="tts_save_api_key"):
+                try:
+                    if tts_key.strip():
+                        set_secret("tts_story_api_key", tts_key.strip())
+                        st.success("Đã lưu key trong Windows Credential Manager.")
+                    else:
+                        delete_secret("tts_story_api_key")
+                        st.info("Đã xóa key đã lưu.")
+                except Exception as exc:
+                    st.error(f"Không thể lưu key: {exc}")
+        if st.session_state.get("tts_status"):
+            st.json(st.session_state["tts_status"])
+        if st.button("Xem engines và voices đang có", key="tts_discover_catalog"):
+            try:
+                catalog_client = TTSStoryClient(tts_url, tts_key)
+                st.session_state["tts_engine_catalog"] = catalog_client.engines()
+                st.session_state["tts_voice_catalog"] = catalog_client.voices()
+            except Exception as exc:
+                st.error(f"Không lấy được danh sách engines/voices: {exc}")
+        if st.session_state.get("tts_engine_catalog") is not None:
+            with st.expander("TTS engines hiện có"):
+                st.json(st.session_state["tts_engine_catalog"])
+        if st.session_state.get("tts_voice_catalog") is not None:
+            with st.expander("Voice catalog hiện có"):
+                st.json(st.session_state["tts_voice_catalog"])
+    stories = list_stories()
+    if not stories:
+        st.info("Tạo bản thảo và viết ít nhất một chương trước khi tạo audiobook.")
+    else:
+        story_labels = [f"#{s['id']} · {s['title']}" for s in stories]
+        selected_story_label = st.selectbox("Bản thảo cần chuyển thành audio", story_labels, key="audio_story_selection")
+        audio_story = stories[story_labels.index(selected_story_label)]
+        audio_story_id = audio_story["id"]
+        audio_chapters = list_chapters(audio_story_id)
+        audio_outline = json.loads(audio_story["outline_json"]) if audio_story.get("outline_json") else {}
+        if not audio_chapters:
+            st.warning("Bản thảo chưa có nội dung chương. Hãy viết và lưu chương trong tab Bản Full / Short trước.")
+        else:
+            audio_title = audio_outline.get("title") or audio_story["title"]
+            manuscript = format_manuscript(audio_chapters, audio_title)
+            st.caption(f"{len(audio_chapters)} chương · {sum(len(ch['content']) for ch in audio_chapters):,} ký tự.")
+            manuscript = st.text_area("Kịch bản audio (có thể chỉnh sửa speaker tags)", value=manuscript, height=320, key=f"audio_script_{audio_story_id}")
+            st.markdown("Speaker tags: [narrator] lời dẫn [/narrator] · [alice] lời thoại [/alice]. Không gắn tag thì dùng voice assignment default.")
+            with st.expander("Cấu hình TTS engine và voice assignments", expanded=True):
+                engine_id = st.text_input("TTS engine ID (phải có trong TTS-Story)", value="kokoro", key=f"tts_engine_{audio_story_id}")
+                default_assignments = json.dumps({"default": {"voice": "af_bella", "lang_code": "a"}}, ensure_ascii=False, indent=2)
+                assignments_text = st.text_area("Voice assignments · JSON", value=st.session_state.get(f"tts_assignments_{audio_story_id}", default_assignments), height=180, key=f"tts_assignments_editor_{audio_story_id}")
+                output_format = st.selectbox("Định dạng đầu ra", ["mp3", "wav", "ogg"], key=f"tts_format_{audio_story_id}")
+                split_chapters = st.checkbox("Tạo file riêng cho từng chương", value=True, key=f"tts_split_{audio_story_id}")
+                full_audio = st.checkbox("Đồng thời tạo một file Full Story", value=True, key=f"tts_full_{audio_story_id}")
+            try:
+                voice_assignments = json.loads(assignments_text)
+                assignments_valid = isinstance(voice_assignments, dict) and bool(voice_assignments)
+                if not assignments_valid:
+                    st.error("Voice assignments phải là JSON object không rỗng.")
+            except json.JSONDecodeError as exc:
+                voice_assignments, assignments_valid = {}, False
+                st.error(f"Voice assignments JSON không hợp lệ: {exc}")
+            st.warning("Cloud TTS có thể tính phí và nhận nội dung bản thảo. Local TTS cần tải model riêng. Hãy xác minh quyền sử dụng giọng đọc và voice samples.")
+            if st.button("Tạo audiobook", type="primary", disabled=(not manuscript.strip() or not assignments_valid or not engine_id.strip()), key=f"tts_generate_{audio_story_id}"):
+                production_id = None
+                try:
+                    client = TTSStoryClient(tts_url, tts_key)
+                    production_id = create_audio_production(
+                        audio_story_id, engine_id.strip(), client.base_url, "",
+                        status="queued", output_format=output_format,
+                        metadata={"title": audio_title, "split_by_chapter": split_chapters,
+                                  "generate_full_story": full_audio, "voice_assignments": voice_assignments})
+                    st.session_state["last_audio_production_id"] = production_id
+                    job = client.generate(manuscript, engine_id.strip(), voice_assignments,
+                                          output_format=output_format, split_by_chapter=split_chapters,
+                                          generate_full_story=full_audio)
+                    update_audio_production(production_id, job_id=job["job_id"], status="queued")
+                    st.success(f"Đã gửi job {job['job_id']}. Không gửi lại trước khi kiểm tra trạng thái job này.")
+                    st.rerun()
+                except Exception as exc:
+                    if production_id is not None:
+                        update_audio_production(production_id, status="error", error_message=str(exc))
+                    st.error(f"Không thể tạo job audio: {exc}")
+            st.markdown("### Lịch sử audiobook")
+            for production in list_audio_productions(audio_story_id):
+                meta = json.loads(production["metadata_json"] or "{}")
+                label = f"#{production['id']} · {meta.get('title', audio_title)} · {production['engine_id']} · {production['status']}"
+                with st.expander(label, expanded=(production["id"] == st.session_state.get("last_audio_production_id"))):
+                    st.write(f"TTS job ID: {production['job_id']}")
+                    st.caption(f"Service: {production['service_url']} · {production['created_at'][:19]}")
+                    client = TTSStoryClient(production["service_url"], tts_key)
+                    col_status, col_download, col_m4b = st.columns(3)
+                    with col_status:
+                        if st.button("Cập nhật trạng thái", key=f"tts_refresh_{production['id']}"):
+                            try:
+                                state = client.job_details(production["job_id"])
+                                raw_status = str(state.get("status", "running")).lower()
+                                mapped = ("completed" if raw_status in {"completed", "complete", "success"}
+                                          else ("error" if raw_status in {"failed", "error"}
+                                          else ("queued" if raw_status in {"queued", "pending"} else "running")))
+                                update_audio_production(production["id"], status=mapped, error_message=str(state.get("error", "")))
+                                st.json(state)
+                                st.rerun()
+                            except Exception as exc:
+                                st.error(f"Không lấy được trạng thái: {exc}")
+                    with col_download:
+                        if production["status"] == "completed" and not production["output_path"]:
+                            if st.button("Tải audio về Story Factory", key=f"tts_download_{production['id']}"):
+                                try:
+                                    ext = production["output_format"]
+                                    target = APP_DIR / "data" / "audio_productions" / f"story_{audio_story_id}" / f"production_{production['id']}.{ext}"
+                                    client.download(production["job_id"], target)
+                                    relative = target.relative_to(APP_DIR / "data").as_posix()
+                                    update_audio_production(production["id"], output_path=relative)
+                                    st.success(f"Đã lưu: {relative}")
+                                    st.rerun()
+                                except Exception as exc:
+                                    st.error(f"Tải audio thất bại: {exc}")
+                        elif production["output_path"]:
+                            local_audio = APP_DIR / "data" / production["output_path"]
+                            if local_audio.is_file():
+                                st.audio(local_audio.read_bytes(), format=f"audio/{production['output_format']}")
+                                st.download_button("Tải file audio", local_audio.read_bytes(), file_name=local_audio.name, key=f"tts_local_download_{production['id']}")
+                    with col_m4b:
+                        if production["status"] == "completed" and meta.get("split_by_chapter"):
+                            if not meta.get("m4b_requested"):
+                                if st.button("Yêu cầu M4B", key=f"tts_m4b_{production['id']}"):
+                                    try:
+                                        result = client.request_m4b(production["job_id"])
+                                        meta["m4b_requested"] = True
+                                        meta["m4b_request_result"] = result
+                                        update_audio_production(production["id"], metadata=meta)
+                                        st.json(result)
+                                        st.rerun()
+                                    except Exception as exc:
+                                        st.error(f"Không thể yêu cầu M4B: {exc}")
+                            else:
+                                st.caption("Đã gửi yêu cầu đóng gói M4B.")
+                                if st.button("Kiểm tra tiến độ M4B", key=f"tts_m4b_progress_{production['id']}"):
+                                    try:
+                                        st.json(client.m4b_progress(production["job_id"]))
+                                    except Exception as exc:
+                                        st.error(f"Không lấy được tiến độ M4B: {exc}")
+                    if production["error_message"]:
+                        st.error(production["error_message"])
 
 with style_tab:
     st.subheader("Global Style Engine")
