@@ -21,6 +21,8 @@ def test_schema_migration_is_idempotent_and_preserves_old_data(tmp_path, monkeyp
         assert conn.execute("SELECT COUNT(*) FROM projects WHERE id=?", (project_id,)).fetchone()[0] == 1
         assert conn.execute("SELECT COUNT(*) FROM stories WHERE id=?", (story_id,)).fetchone()[0] == 1
         assert conn.execute("SELECT COUNT(*) FROM generation_records").fetchone()[0] == 1
+        assert "media_path" in {row[1] for row in conn.execute("PRAGMA table_info(source_documents)")}
+        assert conn.execute("SELECT COUNT(*) FROM transcription_records").fetchone()[0] == 0
 
 
 def test_generation_record_persists_hashes_context_and_safe_error(tmp_path, monkeypatch):
