@@ -37,6 +37,7 @@ def test_tts_client_adds_api_key_and_queues_multispeaker_job(monkeypatch):
     captured = {}
 
     class Response:
+        status_code = 200
         def raise_for_status(self):
             return None
 
@@ -75,6 +76,7 @@ def test_tts_client_adds_api_key_and_queues_multispeaker_job(monkeypatch):
 
 def test_tts_client_rejects_missing_job_id_without_retry(monkeypatch):
     class Response:
+        status_code = 200
         def raise_for_status(self):
             return None
         def json(self):
@@ -102,6 +104,7 @@ def test_tts_client_download_is_atomic_and_rejects_empty_payload(tmp_path):
         def __init__(self, chunks):
             self.chunks = chunks
             self.closed = False
+            self.headers = {"Content-Type": "audio/mpeg"}
         def raise_for_status(self):
             return None
         def iter_content(self, chunk_size):
@@ -141,3 +144,20 @@ def test_audio_production_records_are_project_scoped_and_updateable(tmp_path, mo
     assert json.loads(rows[0]["metadata_json"])["voice_count"] == 2
     with pytest.raises(ValueError, match="Trạng thái"):
         core.update_audio_production(record_id, status="unknown")
+
+
+
+def test_tts_client_blocks_redirects_to_protect_api_key():
+    class Response:
+        status_code = 302
+        def raise_for_status(self):
+            return None
+    class Session:
+        headers = {"X-TTS-Story-API-Key": "secret"}
+        def request(self, *args, **kwargs):
+            assert kwargs["allow_redirects"] is False
+            return Response()
+    client = TTSStoryClient()
+    client.session = Session()
+    with pytest.raises(AudioProductionError, match="redirect"):
+        client.status()
