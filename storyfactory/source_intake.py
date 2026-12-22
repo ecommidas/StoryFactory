@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 
 MAX_SOURCE_BYTES = 5 * 1024 * 1024
+MAX_AUDIO_BYTES = 250 * 1024 * 1024
 TEXT_EXTENSIONS = {".txt", ".md", ".markdown", ".html", ".htm", ".srt", ".vtt"}
 AUDIO_EXTENSIONS = {".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".opus"}
 VIDEO_EXTENSIONS = {".mp4", ".mov", ".mkv", ".webm"}
@@ -97,7 +98,7 @@ def validate_source_url(url: str) -> str:
     return value
 
 
-def inspect_source_file(filename: str, data: bytes, *, max_bytes: int = MAX_SOURCE_BYTES) -> SourceDocument:
+def inspect_source_file(filename: str, data: bytes, *, max_bytes: int = MAX_SOURCE_BYTES, max_audio_bytes: int = MAX_AUDIO_BYTES) -> SourceDocument:
     name = PurePosixPath((filename or "").replace("\\", "/")).name
     if not name:
         raise ValueError("Thiếu tên file nguồn.")
@@ -105,9 +106,10 @@ def inspect_source_file(filename: str, data: bytes, *, max_bytes: int = MAX_SOUR
         raise TypeError("Nội dung file phải ở dạng bytes.")
     if not data:
         raise ValueError("File nguồn đang trống.")
-    if len(data) > max_bytes:
-        raise ValueError(f"File vượt giới hạn {max_bytes // (1024 * 1024)} MB.")
     suffix = PurePosixPath(name).suffix.lower()
+    limit = max_audio_bytes if suffix in AUDIO_EXTENSIONS else max_bytes
+    if len(data) > limit:
+        raise ValueError(f"File vượt giới hạn {limit // (1024 * 1024)} MB.")
     digest = hashlib.sha256(data).hexdigest()
 
     if suffix in TEXT_EXTENSIONS:
