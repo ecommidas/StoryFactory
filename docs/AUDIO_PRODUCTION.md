@@ -1,0 +1,61 @@
+# Audio Production · TTS-Story integration
+
+Story Factory integrates with TTS-Story through its local HTTP API. TTS-Story is a separate optional application; it is not copied into the Story Factory EXE and its large inference dependencies do not affect the portable writer/transcription runtime.
+
+## 1. Install TTS-Story on Windows
+
+1. Follow the official project instructions at https://github.com/Xerophayze/TTS-Story.
+2. The upstream Windows repository provides `install-update.bat` and `setup.bat`. The setup uses Python 3.11 and creates its own `venv`; it does not use Story Factory's Python environment.
+3. Start TTS-Story and keep its default local service at `http://127.0.0.1:5000`.
+4. In TTS-Story, open Settings → Engines and install/configure one TTS engine. Choose a CPU-capable engine if this computer has no supported NVIDIA GPU. Kokoro and Pocket-TTS are examples documented by the upstream project; model downloads and their licenses are separate.
+5. Confirm that TTS-Story's local interface opens before connecting Story Factory.
+
+TTS-Story upstream application code is Apache-2.0. This does not grant blanket commercial rights to third-party models, model weights, voice samples, cloned voices, or provider outputs. Review the exact engine/model card and service terms before use, especially for commercial publishing.
+
+## 2. Connect Story Factory
+
+Open the **Audio Production** tab:
+
+- URL: `http://127.0.0.1:5000` for the default local Windows installation.
+- If Network API access is enabled in TTS-Story, paste its API key. Story Factory can save it in Windows Credential Manager; it is never stored in the SQLite database or backup.
+- Remote connections require HTTPS. Plain HTTP is allowed only for loopback addresses.
+- Click **Kiểm tra kết nối**.
+
+The adapter uses the documented TTS-Story API: `/api/system/status`, `/api/generate`, `/api/jobs/<id>/details`, `/api/download/<id>`, and `/api/download/<id>/m4b`. TTS-Story's `/api/endpoints` and API reference are authoritative for the deployed version.
+
+## 3. Create an audiobook
+
+1. Select a manuscript that has saved chapter content.
+2. Review the combined script. Chapter headings are plain text so TTS-Story can detect sections; they are not speaker tags.
+3. Add paired speaker tags where needed, for example:
+   `[narrator]The road was empty.[/narrator]`
+   `[alice]Are you sure?[/alice]`
+4. Set the engine ID and voice assignment JSON. Example for one narrator:
+   ```json
+   {
+     "default": {
+       "voice": "af_bella",
+       "lang_code": "a"
+     }
+   }
+   ```
+   For multiple speakers, add one assignment per exact tag name. Voice IDs and language codes depend on the selected engine; use the voices available in your TTS-Story installation.
+5. Choose MP3/WAV/OGG, chapter splitting and optional Full Story output. Start with one representative chapter before generating a full book.
+
+Story Factory submits a job once and stores the returned job ID. Use **Cập nhật trạng thái** to poll; do not press Generate again just because a job is still running. Once complete, download the full audio file into `data/audio_productions/`. Chapter files and M4B packaging are handled by TTS-Story's Audio Library/export endpoints; the M4B action requests packaging from the upstream service.
+
+## Privacy and cost
+
+- Local TTS keeps synthesis on the TTS-Story host after the required model download.
+- Cloud engines receive the text sent for synthesis and may charge per character, token, or audio duration.
+- Voice cloning/reference samples require appropriate consent and rights.
+- Story Factory's backup includes locally downloaded production audio and the job metadata, but not TTS-Story's own model cache, provider keys, voice library, or its separate project database. Back up TTS-Story's own data using its documented procedure as well.
+
+## Current integration scope
+
+- Story Factory → TTS-Story job submission and status polling.
+- One or multiple speaker assignments via editable JSON.
+- Chapter split / Full Story options.
+- Download and playback of the returned full audio file.
+- Request M4B packaging through the TTS-Story API.
+- The upstream app remains responsible for detailed chunk repair, voice auditions, voice libraries and chapter-level export management.
