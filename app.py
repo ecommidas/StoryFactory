@@ -337,7 +337,10 @@ with source_tab:
             st.info("Hãy tạo lại hoặc xác nhận Story Blueprint trước khi tạo outline.")
         if st.button("Tạo outline bằng AI", type="primary", disabled=(not writer_ready or require_blueprint_approval)):
             try:
-                outline = generate_outline(premise, project["genre"], story["mode"], story["source_analysis"],
+                outline_context = story["source_analysis"]
+                if blueprint and blueprint_current and blueprint["status"] == "approved":
+                    outline_context += "\n\nApproved Story Blueprint (source of truth):\n" + blueprint["content_json"]
+                outline = generate_outline(premise, project["genre"], story["mode"], outline_context,
                                            project_style, writer_api_key, model=writer_model, chapter_count=count, provider_id=writer_provider, generation_context={"project_id": project["id"], "story_id": story_id, "style_hash": project["style_hash"]})
                 update_story_outline(story_id, json.dumps(outline, ensure_ascii=False), outline["title"])
                 st.success("Đã tạo outline.")
