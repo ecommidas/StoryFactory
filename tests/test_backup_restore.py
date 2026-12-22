@@ -14,6 +14,10 @@ def setup_data(tmp_path, monkeypatch):
     core.save_chapter(story, 1, "Chapter 1", "Summary", "Chapter body")
     core.record_generation(task_type="test", provider_id="gemini", model_id="model-x",
         prompt_hash="a" * 64, status="success", story_id=story)
+    core.add_source_document(project, {
+        "name": "source.txt", "kind": "text", "text": "Source content",
+        "sha256": "c" * 64, "byte_size": 14,
+    })
     return db, style, project, story
 
 def test_backup_restore_round_trip_includes_generation_history_and_style(tmp_path, monkeypatch):
@@ -28,6 +32,7 @@ def test_backup_restore_round_trip_includes_generation_history_and_style(tmp_pat
     assert safety.exists()
     assert core.list_chapters(story)[0]["content"] == "Chapter body"
     assert len(core.list_generation_records(story)) == 1
+    assert core.list_source_documents(project)[0]["text_content"] == "Source content"
     assert style.read_text(encoding="utf-8") == "Original global style"
     with sqlite3.connect(db) as conn:
         assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
