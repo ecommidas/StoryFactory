@@ -78,3 +78,21 @@ def test_tampered_backup_rejected_before_active_files_change(tmp_path, monkeypat
         backup.restore_backup(tampered, db, style, tmp_path / "backups")
     assert core.get_project(project)["name"] == "Project A"
     assert style.read_text(encoding="utf-8") == "Original global style"
+
+
+
+def test_tampered_audio_media_rejected_before_restore(tmp_path, monkeypatch):
+    db, style, project, story, media_file = setup_data(tmp_path, monkeypatch)
+    good = backup.create_backup(db, style, tmp_path / "backups")
+    tampered = tmp_path / "tampered-media.zip"
+    with zipfile.ZipFile(good) as src, zipfile.ZipFile(tampered, "w") as dst:
+        for name in src.namelist():
+            data = src.read(name)
+            if name.startswith("media/sources/"):
+                data += b"tampered"
+            dst.writestr(name, data)
+    with pytest.raises(ValueError, match="Media trong backup không khớp checksum"):
+        backup.restore_backup(tampered, db, style, tmp_path / "backups")
+    assert core.get_project(project)["name"] == "Project A"
+    assert media_file.read_bytes() == b"source audio bytes"
+    assert style.read_text(encoding="utf-8") == "Original global style"
