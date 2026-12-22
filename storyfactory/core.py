@@ -58,7 +58,22 @@ def connect():
         FOREIGN KEY(story_id) REFERENCES stories(id))""")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_generation_records_story ON generation_records(story_id, id DESC)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_generation_records_created ON generation_records(created_at DESC)")
-    conn.execute("PRAGMA user_version = 2")
+    conn.execute("""CREATE TABLE IF NOT EXISTS source_documents (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        source_url TEXT NOT NULL DEFAULT '',
+        text_content TEXT NOT NULL DEFAULT '',
+        sha256 TEXT NOT NULL,
+        byte_size INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY(project_id) REFERENCES projects(id),
+        UNIQUE(project_id, sha256))""")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_source_documents_project ON source_documents(project_id, id DESC)")
+
+    conn.execute("PRAGMA user_version = 3")
     conn.commit()
     return conn
 
@@ -228,3 +243,56 @@ def list_benchmark_runs(limit=30):
     with connect() as conn:
         return [dict(row) for row in conn.execute(
             "SELECT * FROM benchmark_runs ORDER BY id DESC LIMIT ?", (int(limit),))]
+
+
+def add_source_document(project_id, document):
+    """Save a parsed source; return (id, created). Duplicate hashes are project-scoped."""
+    required = ("name", "kind", "sha256")
+    if not isinstance(document, dict) or any(not document.get(k) for k in required):
+        raise ValueError("Thông tin nguồn không hợp lệ.")
+    now = datetime.now(timezone.utc).isoformat()
+    with connect() as conn:
+        project = conn.execute("SELECT id FROM projects WHERE id=?", (int(project_id),)).fetchone()
+        if not project:
+            raise ValueError("Không tìm thấy dự án.")
+        existing = conn.execute(
+            "SELECT id FROM source_documents WHERE project_id=? AND sha256=?",
+            (int(project_id), str(document["sha256"]))).fetchone()
+        if existing:
+            return int(existing["id"]), False
+        cur = conn.execute("""INSERT INTO source_documents
+            (project_id,name,kind,source_url,text_content,sha256,byte_size,created_at,updated_at)
+            VALUES (?,?,?,?,?,?,?,?,?)""",
+            (int(project_id), str(document["name"])[:255], str(document["kind"]),
+             str(document.get("source_url", "")), str(document.get("text", "")),
+             str(document["sha256"]), max(0, int(document.get("byte_size", 0))), now, now))
+        return int(cur.lastrowid), True
+
+
+def list_source_documents(project_id):
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM source_documents WHERE project_id=? ORDER BY id DESC",
+            (int(project_id),))
+        return [dict(row) for row in rows]
+
+
+def get_source_document(source_id):
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM source_documents WHERE id=?", (int(source_id),)).fetchone()
+        return dict(row) if row else None
+
+
+def update_source_document_text(source_id, text_content):
+    with connect() as conn:
+        cur = conn.execute(
+            "UPDATE source_documents SET text_content=?, updated_at=? WHERE id=?",
+            (str(text_content), datetime.now(timezone.utc).isoformat(), int(source_id)))
+        return cur.rowcount > 0
+
+
+def delete_source_document(source_id):
+    with connect() as conn:
+        cur = conn.execute("DELETE FROM source_documents WHERE id=?", (int(source_id),))
+        return cur.rowcount > 0
+
