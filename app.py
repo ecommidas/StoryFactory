@@ -2,12 +2,15 @@ import json
 from pathlib import Path
 import streamlit as st
 from storyfactory.backup import create_backup, restore_backup
+from storyfactory.source_intake import inspect_source_file, create_url_reference
 
 from storyfactory.core import (
     create_project, create_story, get_project, get_story, list_chapters, list_projects,
     list_stories, load_api_key, load_style, save_api_key, save_chapter,
     update_story_analysis, update_story_outline, update_story_source,
     save_benchmark_run, list_benchmark_runs, list_generation_records,
+    add_source_document, list_source_documents, get_source_document,
+    update_source_document_text, delete_source_document,
 )
 from storyfactory.writer import analyze_source, create_short_version, generate_outline, summarize_chapter, write_chapter
 from storyfactory.providers import PROVIDERS, load_keys, save_keys
@@ -156,22 +159,120 @@ with writer_tab:
         st.info("Tạo dự án đầu tiên để bắt đầu.")
 
 with source_tab:
-    st.subheader("Nguồn tham khảo → phân tích → outline")
+    st.subheader("Thư viện nguồn → phân tích → outline")
     stories = list_stories()
     if not stories:
-        st.info("Tạo dự án và bản thảo trước.")
+        st.info("Tạo dự án và bản thảo trước. Nguồn sẽ được quản lý theo từng dự án.")
     else:
         labels = [f"#{s['id']} · {s['title']}" for s in stories]
-        selected = st.selectbox("Bản thảo", labels, key="source_story")
+        selected = st.selectbox("Bản thảo đang làm việc", labels, key="source_story")
         story_id = stories[labels.index(selected)]["id"]
         story = get_story(story_id)
         project = get_project(story["project_id"])
         project_style = project.get("style_snapshot") or style
-        source_text = st.text_area("Dán transcript / nội dung nguồn / ghi chú", value=story["source_text"], height=220,
-                                   help="Bản đầu nhận văn bản dán vào. Nhập URL và tự động chuyển audio thành transcript sẽ bổ sung sau.")
-        if st.button("Lưu nguồn"):
+
+        st.markdown("### 1. Thêm nguồn vào dự án")
+        with st.expander("Nhập file văn bản / phụ đề / audio / video", expanded=False):
+            uploads = st.file_uploader(
+                "Chọn một hoặc nhiều file (tối đa 5 MB mỗi file)",
+                type=["txt", "md", "markdown", "html", "htm", "srt", "vtt",
+                      "mp3", "wav", "m4a", "aac", "flac", "ogg", "opus",
+                      "mp4", "mov", "mkv", "webm"],
+                accept_multiple_files=True, key="source_file_upload")
+            if st.button("Lưu file vào thư viện", disabled=not uploads, key="save_source_files"):
+                added, duplicates, errors = 0, 0, []
+                for uploaded in uploads:
+                    try:
+                        doc = inspect_source_file(uploaded.name, uploaded.getvalue()).to_dict()
+                        _, created = add_source_document(project["id"], doc)
+                        added += int(created)
+                        duplicates += int(not created)
+                    except Exception as exc:
+                        errors.append(f"{uploaded.name}: {exc}")
+                if added:
+                    st.success(f"Đã thêm {added} nguồn.")
+                if duplicates:
+                    st.info(f"Bỏ qua {duplicates} file trùng nội dung.")
+                for error in errors:
+                    st.error(error)
+                st.rerun()
+
+        with st.expander("Dán văn bản / transcript", expanded=False):
+            pasted_name = st.text_input("Tên nguồn", value="Ghi chú mới", key="pasted_source_name")
+            pasted_text = st.text_area("Nội dung", height=160, key="pasted_source_text")
+            if st.button("Lưu văn bản", key="save_pasted_source"):
+                if not pasted_text.strip():
+                    st.warning("Hãy nhập nội dung trước khi lưu.")
+                else:
+                    payload = inspect_source_file(
+                        (pasted_name.strip() or "Ghi chú") + ".txt",
+                        pasted_text.encode("utf-8")).to_dict()
+                    source_id, created = add_source_document(project["id"], payload)
+                    st.success("Đã thêm văn bản." if created else f"Nội dung đã tồn tại (nguồn #{source_id}).")
+                    st.rerun()
+
+        with st.expander("Thêm URL tham khảo", expanded=False):
+            source_url = st.text_input("URL nguồn (http/https)", key="source_url_input")
+            if st.button("Lưu URL", key="save_source_url"):
+                try:
+                    payload = create_url_reference(source_url).to_dict()
+                    source_id, created = add_source_document(project["id"], payload)
+                    st.success("Đã lưu URL tham khảo." if created else f"URL này đã có trong thư viện (#{source_id}).")
+                    st.caption("Hiện tại URL được lưu dưới dạng tham chiếu; hệ thống chưa tự tải nội dung website.")
+                    st.rerun()
+                except Exception as exc:
+                    st.error(f"URL không hợp lệ: {exc}")
+
+        st.markdown("### 2. Thư viện nguồn của dự án")
+        source_docs = list_source_documents(project["id"])
+        if source_docs:
+            st.dataframe([{
+                "ID": d["id"], "Tên": d["name"], "Loại": d["kind"],
+                "Dung lượng": f"{d['byte_size']:,} bytes",
+                "Ngày thêm": d["created_at"][:19].replace("T", " "),
+            } for d in source_docs], use_container_width=True, hide_index=True)
+            source_options = [f"#{d['id']} · {d['name']} [{d['kind']}]" for d in source_docs]
+            chosen_source = st.selectbox("Xem / chỉnh sửa nguồn", source_options, key="source_library_selection")
+            source_id = source_docs[source_options.index(chosen_source)]["id"]
+            source_doc = get_source_document(source_id)
+            st.caption(f"SHA-256: {source_doc['sha256']}")
+            if source_doc["source_url"]:
+                st.markdown(f"**URL:** {source_doc['source_url']}")
+            if source_doc["text_content"]:
+                edited_source = st.text_area(
+                    "Nội dung xem trước / chỉnh sửa",
+                    value=source_doc["text_content"], height=220,
+                    key=f"edit_source_{source_id}")
+                left, right = st.columns(2)
+                with left:
+                    if st.button("Lưu chỉnh sửa nguồn", key=f"update_source_{source_id}"):
+                        update_source_document_text(source_id, edited_source)
+                        st.success("Đã cập nhật nội dung nguồn.")
+                        st.rerun()
+                with right:
+                    if st.button("Đưa nội dung vào bản thảo", type="primary", key=f"attach_source_{source_id}"):
+                        update_story_source(story_id, edited_source)
+                        st.success("Đã đưa nội dung nguồn vào bản thảo đang chọn.")
+                        st.rerun()
+            elif source_doc["kind"] in {"audio", "video"}:
+                st.info("Đã ghi nhận file media. Cần triển khai Transcription Engine để tạo transcript; hiện chưa có nội dung văn bản.")
+            else:
+                st.info("URL đang được lưu dưới dạng tham chiếu. Chưa tự động tải hoặc trích xuất trang web.")
+            if st.button("Xóa nguồn khỏi thư viện", key=f"delete_source_{source_id}"):
+                delete_source_document(source_id)
+                st.success("Đã xóa nguồn.")
+                st.rerun()
+        else:
+            st.caption("Dự án chưa có nguồn nào.")
+
+        st.markdown("### 3. Nội dung phân tích của bản thảo")
+        source_text = st.text_area(
+            "Nội dung sẽ gửi cho AI phân tích",
+            value=story["source_text"], height=220,
+            help="Có thể ghép/chỉnh sửa nội dung từ nhiều nguồn trước khi phân tích.")
+        if st.button("Lưu nội dung phân tích"):
             update_story_source(story_id, source_text)
-            st.success("Đã lưu nguồn.")
+            st.success("Đã lưu nội dung.")
         if st.button("Phân tích nguồn bằng AI", type="primary", disabled=not writer_ready):
             try:
                 update_story_source(story_id, source_text)
@@ -184,7 +285,6 @@ with source_tab:
         if story["source_analysis"]:
             st.markdown("#### Phân tích")
             st.markdown(story["source_analysis"])
-        project = get_project(story["project_id"])
         premise = st.text_area("Premise tạo outline", value=st.session_state.get(f"premise_for_{story_id}", project["premise"]), height=100)
         count = int(st.session_state.get(f"chapters_for_{story_id}", 8))
         if st.button("Tạo outline bằng AI", type="primary", disabled=not writer_ready):
