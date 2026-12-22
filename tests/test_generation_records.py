@@ -84,3 +84,14 @@ def test_source_library_is_project_scoped_deduplicated_and_editable(tmp_path, mo
     assert core.get_source_document(source_id)["text_content"] == "Edited text"
     assert core.delete_source_document(source_id) is True
     assert core.get_source_document(source_id) is None
+
+
+def test_source_library_rejects_unknown_project(tmp_path, monkeypatch):
+    _isolated_db(tmp_path, monkeypatch)
+    document = {
+        "name": "orphan.txt", "kind": "text", "text": "orphan",
+        "sha256": "d" * 64, "byte_size": 6,
+    }
+    import pytest
+    with pytest.raises(ValueError, match="Không tìm thấy dự án"):
+        core.add_source_document(999999, document)
