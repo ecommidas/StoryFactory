@@ -29,8 +29,7 @@ with st.sidebar:
     st.caption("Key Gemini cũ vẫn được giữ nguyên trong data/.")
     with st.expander("Cấu hình các AI Provider"):
         keys = load_keys()
-        if not keys.get("gemini"):
-            keys["gemini"] = load_api_key()
+        keys.setdefault("gemini", load_api_key())
         for provider_id, cfg in PROVIDERS.items():
             if provider_id == "ollama":
                 st.caption("Ollama Local: cần cài Ollama và tải model; không cần API key.")
@@ -43,16 +42,6 @@ with st.sidebar:
             if keys.get("gemini", "").strip():
                 save_api_key(keys["gemini"])
             st.success("Đã lưu cấu hình provider cục bộ.")
-
-    writer_provider = st.selectbox(
-        "AI Provider cho sáng tác",
-        list(PROVIDERS.keys()),
-        format_func=lambda provider_id: PROVIDERS[provider_id]["label"],
-    )
-    writer_model = st.selectbox("Model sáng tác", PROVIDERS[writer_provider]["models"])
-    writer_api_key = keys.get(writer_provider, "")
-    writer_ready = writer_provider == "ollama" or bool(writer_api_key.strip())
-    st.caption(f"Model đang chọn: {writer_provider} / {writer_model}")
 
 writer_tab, source_tab, manuscript_tab, style_tab, benchmark_tab = st.tabs(
     ["✍️ Sáng tác truyện", "📚 Nguồn & phân tích", "🎧 Bản Full / Short", "Global Style", "🏁 So sánh AI"]
@@ -98,7 +87,7 @@ with writer_tab:
             rights_ok = st.checkbox("Tôi sở hữu, được cấp phép hoặc đã xác minh tác phẩm thuộc phạm vi công cộng.")
         else:
             st.info("Chỉ học kỹ thuật kể chuyện ở mức khái quát; không sao chép nhân vật, cảnh hay chuỗi sự kiện đặc trưng.")
-        if st.button("Tạo bản thảo", type="primary", disabled=not writer_ready):
+        if st.button("Tạo bản thảo", type="primary", disabled=not api_key.strip()):
             if not premise.strip():
                 st.error("Hãy nhập mô tả truyện.")
             elif not rights_ok:
@@ -129,7 +118,7 @@ with source_tab:
         if st.button("Lưu nguồn"):
             update_story_source(story_id, source_text)
             st.success("Đã lưu nguồn.")
-        if st.button("Phân tích nguồn bằng Gemini", type="primary", disabled=not api_key.strip()):
+        if st.button("Phân tích nguồn bằng AI", type="primary", disabled=not api_key.strip()):
             try:
                 update_story_source(story_id, source_text)
                 result = analyze_source(source_text, story["mode"], style, api_key)
@@ -144,7 +133,7 @@ with source_tab:
         project = get_project(story["project_id"])
         premise = st.text_area("Premise tạo outline", value=st.session_state.get(f"premise_for_{story_id}", project["premise"]), height=100)
         count = int(st.session_state.get(f"chapters_for_{story_id}", 8))
-        if st.button("Tạo outline bằng Gemini", type="primary", disabled=not api_key.strip()):
+        if st.button("Tạo outline bằng AI", type="primary", disabled=not api_key.strip()):
             try:
                 outline = generate_outline(premise, project["genre"], story["mode"], story["source_analysis"],
                                            style, api_key, chapter_count=count)
@@ -184,11 +173,11 @@ with manuscript_tab:
             chosen = st.selectbox("Chương cần viết / viết lại", options)
             number = int(chosen.split(" · ", 1)[0])
             target = st.number_input("Số từ mục tiêu", 400, 3000, int(st.session_state.get(f"words_for_{story_id}", 1200)), 100)
-            if st.button("Viết chương bằng Gemini", type="primary", disabled=not api_key.strip()):
+            if st.button("Viết chương bằng AI", type="primary", disabled=not api_key.strip()):
                 try:
                     previous = [saved[n]["summary"] for n in sorted(saved) if n < number]
                     content = write_chapter(outline, number, previous, style, api_key, target_words=int(target))
-                    summary = summarize_chapter(content, writer_api_key, model=writer_model, provider_id=writer_provider)
+                    summary = summarize_chapter(content, api_key)
                     spec = next(c for c in outline["chapters"] if int(c["number"]) == number)
                     save_chapter(story_id, number, spec["title"], summary, content)
                     st.success(f"Đã lưu chương {number}.")
@@ -202,9 +191,9 @@ with manuscript_tab:
                 st.caption(f"Đã viết {len(chapters)}/{len(outline['chapters'])} chương.")
                 full = "\n\n".join(c["content"] for c in chapters)
                 st.download_button("Tải bản Full (.md)", full, file_name=f"story-{story_id}-full.md")
-                if st.button("Rút gọn bản Full thành Short (<10 phút)", type="primary", disabled=not api_key.strip()):
+                if st.button("Rút gọn bản Full thành Short (<10 phút) bằng AI", type="primary", disabled=not api_key.strip()):
                     try:
-                        st.session_state[f"short_{story_id}"] = create_short_version(full, writer_api_key, model=writer_model, provider_id=writer_provider)
+                        st.session_state[f"short_{story_id}"] = create_short_version(full, api_key)
                     except Exception as exc:
                         st.error(f"Rút gọn thất bại: {exc}")
                 short = st.session_state.get(f"short_{story_id}")
