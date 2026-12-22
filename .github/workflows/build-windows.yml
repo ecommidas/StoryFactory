@@ -1,4 +1,5 @@
 name: Build Windows Portable
+# Keep the portable artifact buildable on the active integration branch.
 
 on:
   push:
