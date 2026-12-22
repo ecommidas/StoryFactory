@@ -46,7 +46,10 @@ class TTSStoryClient:
             raise ValueError("TTS-Story API path không hợp lệ.")
         try:
             response = self.session.request(
-                method, self.base_url + path, timeout=self.timeout, **kwargs)
+                method, self.base_url + path, timeout=self.timeout,
+                allow_redirects=False, **kwargs)
+            if 300 <= response.status_code < 400:
+                raise AudioProductionError("TTS-Story API redirect bị chặn để bảo vệ API key.")
             response.raise_for_status()
         except requests.RequestException as exc:
             response_text = ""
@@ -108,6 +111,10 @@ class TTSStoryClient:
     def download(self, job_id, destination):
         safe_id = _safe_job_id(job_id)
         response = self._request("GET", f"/api/download/{safe_id}", stream=True)
+        content_type = str(getattr(response, "headers", {}).get("Content-Type", "")).lower()
+        if content_type and not (content_type.startswith("audio/") or "application/octet-stream" in content_type):
+            response.close()
+            raise AudioProductionError("TTS-Story download không trả về dữ liệu audio.")
         destination = Path(destination)
         destination.parent.mkdir(parents=True, exist_ok=True)
         temporary = destination.with_name(destination.name + ".download-tmp")
