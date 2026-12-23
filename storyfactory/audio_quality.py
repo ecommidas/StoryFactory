@@ -25,6 +25,7 @@ def inspect_audio_file(path):
     }
     if not target.is_file():
         issues.append(_issue("error", "missing_file", "Không tìm thấy file audio."))
+        result["status"] = _status(issues)
         return result
     try:
         size = target.stat().st_size
@@ -34,6 +35,7 @@ def inspect_audio_file(path):
     result["size_bytes"] = size
     if size == 0:
         issues.append(_issue("error", "empty_file", "File audio có dung lượng 0 byte."))
+        result["status"] = _status(issues)
         return result
     result["checks"].append("file_exists")
     if size < 256:
