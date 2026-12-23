@@ -737,6 +737,10 @@ with audio_tab:
                                     st.error(f"Không mở được Chunk Review: {exc}")
                             if review_state:
                                 chunks = review_state.get("chunks") or []
+                                bulk_has_active_regen = bool((review_state.get("review") or {}).get("has_active_regen")) or any(
+                                    str(task.get("status", "")).lower() in {"queued", "running"}
+                                    for task in (review_state.get("regen_tasks") or {}).values()
+                                    if isinstance(task, dict))
                                 # Speaker-wide regeneration uses the upstream per-chunk endpoint,
                                 # preserving each chunk's text and delivery direction.
                                 speaker_names = sorted({str(item.get("speaker") or "default") for item in chunks})
@@ -775,7 +779,7 @@ with audio_tab:
                                         if st.button(
                                             "Tạo lại toàn bộ speaker",
                                             type="primary",
-                                            disabled=(has_active_regen if 'has_active_regen' in locals() else bool((review_state.get("review") or {}).get("has_active_regen")) or not bulk_regen_confirm or not speaker_chunks),
+                                            disabled=(bulk_has_active_regen or not bulk_regen_confirm or not speaker_chunks),
                                             key=f"tts_bulk_regen_{production['id']}_{bulk_speaker}"):
                                             try:
                                                 bulk_voice_payload = json.loads(bulk_voice_text)
