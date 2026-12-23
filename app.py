@@ -109,9 +109,9 @@ with st.sidebar.expander("Engine Manager · Tình trạng module", expanded=Fals
         st.caption("Capabilities: " + ", ".join(engine["capabilities"]))
         st.markdown(f"[GitHub source]({registry.ENGINE_SPECS[engine['engine_id']]['repository']})")
 
-writer_tab, source_tab, manuscript_tab, audio_tab, style_tab, benchmark_tab = st.tabs(
+writer_tab, source_tab, manuscript_tab, audio_tab, style_tab, benchmark_tab, usage_tab = st.tabs(
     ["✍️ Sáng tác truyện", "📚 Nguồn & phân tích", "🎧 Bản Full / Short",
-     "🔊 Audio Production", "Global Style", "🏁 So sánh AI"]
+     "🔊 Audio Production", "Global Style", "🏁 So sánh AI", "📊 AI Usage"]
 )
 
 with writer_tab:
