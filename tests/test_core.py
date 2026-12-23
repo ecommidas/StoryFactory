@@ -40,3 +40,47 @@ def test_benchmark_score_is_bounded():
     result = score_story(("Đây là một câu chuyện. " * 120), "style")
     assert 0 <= result["total"] <= 100
     assert result["word_count"] > 100
+
+
+def test_source_provenance_and_rights_are_persisted_and_validated(tmp_path, monkeypatch):
+    import pytest
+    from storyfactory import core
+    monkeypatch.setattr(core, "DB_PATH", tmp_path / "storyfactory.sqlite3")
+    monkeypatch.setattr(core, "STYLE_PATH", tmp_path / "style_bible.md")
+    core.STYLE_PATH.write_text("Style", encoding="utf-8")
+    project_id = core.create_project("Rights", "Fantasy", "")
+    source_id, created = core.add_source_document(project_id, {
+        "name": "novel.txt", "kind": "text", "sha256": "a" * 64,
+        "text": "sample", "byte_size": 6,
+    })
+    assert created
+    assert core.update_source_rights(
+        source_id, source_origin="book", author_name="Author",
+        rights_status="licensed", rights_notes="License contract",
+        rights_confirmed=True,
+    )
+    saved = core.get_source_document(source_id)
+    assert saved["source_origin"] == "book"
+    assert saved["author_name"] == "Author"
+    assert saved["rights_status"] == "licensed"
+    assert saved["rights_confirmed"] == 1
+    assert saved["rights_confirmed_at"]
+    with pytest.raises(ValueError, match="Chỉ xác nhận quyền"):
+        core.update_source_rights(source_id, rights_status="unknown", rights_confirmed=True)
+    with pytest.raises(ValueError, match="không hợp lệ"):
+        core.update_source_rights(source_id, source_origin="not-a-source")
+    assert core.get_source_document(source_id)["rights_status"] == "licensed"
+
+
+def test_existing_source_rows_receive_safe_rights_defaults(tmp_path, monkeypatch):
+    from storyfactory import core
+    monkeypatch.setattr(core, "DB_PATH", tmp_path / "storyfactory.sqlite3")
+    monkeypatch.setattr(core, "STYLE_PATH", tmp_path / "style_bible.md")
+    core.STYLE_PATH.write_text("Style", encoding="utf-8")
+    project_id = core.create_project("Migration", "Fantasy", "")
+    source_id, _ = core.add_source_document(project_id, {
+        "name": "old.txt", "kind": "text", "sha256": "b" * 64,
+    })
+    saved = core.get_source_document(source_id)
+    assert saved["rights_status"] == "unknown"
+    assert saved["rights_confirmed"] == 0
