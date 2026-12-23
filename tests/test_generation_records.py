@@ -17,7 +17,7 @@ def test_schema_migration_is_idempotent_and_preserves_old_data(tmp_path, monkeyp
     with core.connect() as conn:
         conn.execute("INSERT INTO generation_records (task_type,provider_id,model_id,prompt_hash,status,created_at) VALUES ('old','x','m','h','success','now')")
     with core.connect() as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 8
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 9
         assert conn.execute("SELECT COUNT(*) FROM projects WHERE id=?", (project_id,)).fetchone()[0] == 1
         assert conn.execute("SELECT COUNT(*) FROM stories WHERE id=?", (story_id,)).fetchone()[0] == 1
         assert conn.execute("SELECT COUNT(*) FROM generation_records").fetchone()[0] == 1
@@ -41,17 +41,27 @@ def test_generation_record_persists_hashes_context_and_safe_error(tmp_path, monk
     assert row["status"] == "error" and row["duration_ms"] == 123
     assert row["error_message"] == "temporary provider failure"
     assert "8000" in row["metadata_json"]
+    assert row["output_hash"] == ""
+    assert row["usage_json"] == "null" and row["cost_json"] == "null"
 
 
 def test_writer_logs_success_and_failure_without_prompt_storage(tmp_path, monkeypatch):
     _isolated_db(tmp_path, monkeypatch)
-    monkeypatch.setattr("storyfactory.providers.generate", lambda *a, **k: "generated story")
+    monkeypatch.setattr("storyfactory.providers.generate",
+                        lambda *a, **k: ("generated story", {
+                            "usage": {"input_tokens": 12, "output_tokens": 7, "total_tokens": 19},
+                            "cost": None, "model_version": "model-x-build-42"}))
     assert writer._generate("private prompt", "key", "model-x", provider_id="gemini",
                             task_type="test_task", generation_context={"story_id": 1, "style_hash": "style"}) == "generated story"
     success = core.list_generation_records()[0]
     assert success["status"] == "success"
     assert success["task_type"] == "test_task"
     assert success["prompt_hash"]
+    assert success["output_hash"]
+    assert success["model_version"] == "model-x-build-42"
+    assert json.loads(success["usage_json"]) == {
+        "input_tokens": 12, "output_tokens": 7, "total_tokens": 19}
+    assert success["cost_json"] == "null"
     assert "private prompt" not in str(success)
 
     def fail(*args, **kwargs):
@@ -66,6 +76,7 @@ def test_writer_logs_success_and_failure_without_prompt_storage(tmp_path, monkey
     failure = core.list_generation_records()[0]
     assert failure["status"] == "error"
     assert "provider offline" in failure["error_message"]
+    assert failure["output_hash"] == ""
     assert "another private prompt" not in str(failure)
 
 
