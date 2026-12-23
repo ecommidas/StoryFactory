@@ -82,7 +82,7 @@ def test_compressed_audio_runs_ffprobe_and_ffmpeg_waveform_qc(tmp_path, monkeypa
     assert "compressed_decode" in report["checks"]
 
 
-def test_compressed_audio_detects_decode_failure(tmp_path):
+def test_compressed_audio_detects_decode_failure(tmp_path, monkeypatch):
     import subprocess
 
     path = tmp_path / "broken.m4a"
