@@ -827,7 +827,7 @@ with audio_tab:
                                             except Exception as exc:
                                                 st.error(f"Không áp dụng được FX cho speaker: {exc}")
                                 with st.expander("Audio Quality Control · Kiểm tra file và chunk", expanded=False):
-                                    st.caption("Kiểm tra file thiếu/rỗng, WAV digital silence và bất thường thời lượng chunk. Với MP3/M4A/OGG, bản Portable chỉ kiểm tra file và metadata; chưa phân tích waveform.")
+                                    st.caption("Kiểm tra file, WAV PCM và metadata chunk. Nếu ffprobe.exe + ffmpeg.exe có trong PATH, MP3/M4A/OGG cũng được decode để kiểm tra silence, mức âm lượng và peak/clipping risk. Story Factory không tự cài hoặc bundle FFmpeg.")
                                     qc_paths = []
                                     saved_full = meta.get("rebuilt_full_story_path")
                                     if saved_full:
@@ -860,6 +860,11 @@ with audio_tab:
                                                 f"{Path(qc_file.get('path', '')).name}: "
                                                 f"{qc_file.get('size_bytes', 0)} bytes · "
                                                 f"{qc_file.get('duration_seconds') or 'duration N/A'} giây · "
+                                                f"{qc_file.get('codec') or qc_file.get('format', 'unknown')} · "
+                                                f"{qc_file.get('sample_rate') or 'N/A'} Hz · "
+                                                f"{qc_file.get('channels') or 'N/A'} ch · "
+                                                f"peak {qc_file.get('peak_dbfs') if qc_file.get('peak_dbfs') is not None else 'N/A'} dBFS · "
+                                                f"mean {qc_file.get('mean_dbfs') if qc_file.get('mean_dbfs') is not None else 'N/A'} dBFS · "
                                                 f"{qc_file.get('status', 'unknown')}"
                                             )
                                 if not chunks:

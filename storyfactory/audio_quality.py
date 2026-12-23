@@ -1,17 +1,22 @@
-"""Lightweight, deterministic audio QC for Story Factory outputs.
+"""Deterministic audio QC with optional FFmpeg decoding.
 
-No network calls and no heavyweight audio stack. WAV files receive basic PCM
-checks; compressed formats receive filesystem/metadata checks only.
+The base Portable build has no audio-decoding dependency. When ffprobe/ffmpeg
+are installed separately, compressed files receive metadata, decode, silence,
+level and clipping-risk checks. No audio is uploaded or modified.
 """
 from __future__ import annotations
 
+import json
 import math
+import re
+import shutil
 import statistics
+import subprocess
 import wave
 from pathlib import Path
 
 
-def inspect_audio_file(path):
+def inspect_audio_file(path, *, ffprobe_path=None, ffmpeg_path=None, timeout=120):
     target = Path(path)
     issues = []
     result = {
@@ -31,6 +36,7 @@ def inspect_audio_file(path):
         size = target.stat().st_size
     except OSError as exc:
         issues.append(_issue("error", "stat_failed", f"Không đọc được metadata file: {exc}"))
+        result["status"] = _status(issues)
         return result
     result["size_bytes"] = size
     if size == 0:
@@ -43,10 +49,11 @@ def inspect_audio_file(path):
     if result["format"] == "wav":
         _inspect_wav(target, result)
     else:
-        result["checks"].append("container_file_present")
-        result["note"] = (
-            "Đã kiểm tra file và dung lượng. Chưa phân tích waveform/silence cho định dạng nén "
-            "để tránh thêm dependency giải mã audio vào Portable EXE."
+        _inspect_compressed(
+            target, result,
+            ffprobe_path=ffprobe_path,
+            ffmpeg_path=ffmpeg_path,
+            timeout=timeout,
         )
     result["status"] = _status(issues)
     return result
@@ -82,6 +89,91 @@ def _inspect_wav(path, result):
             result["issues"].append(_issue("warning", "very_short_audio", "Audio ngắn hơn 0,25 giây."))
     except (wave.Error, EOFError, OSError) as exc:
         result["issues"].append(_issue("error", "invalid_wav", f"Không đọc được WAV: {exc}"))
+
+
+def _inspect_compressed(path, result, *, ffprobe_path=None, ffmpeg_path=None, timeout=120):
+    probe = (shutil.which("ffprobe") if ffprobe_path is None else (ffprobe_path or None))
+    decoder = (shutil.which("ffmpeg") if ffmpeg_path is None else (ffmpeg_path or None))
+    if not probe:
+        result["checks"].append("container_file_present")
+        result["note"] = "Chỉ kiểm tra file/dung lượng. Cài FFmpeg (ffprobe + ffmpeg) để phân tích metadata và waveform cho MP3/M4A/OGG."
+        return
+    try:
+        completed = subprocess.run(
+            [probe, "-v", "error", "-show_entries",
+             "format=duration,format_name:stream=codec_type,codec_name,sample_rate,channels",
+             "-of", "json", str(path)],
+            capture_output=True, text=True, timeout=min(max(int(timeout), 1), 120),
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        result["issues"].append(_issue("warning", "ffprobe_unavailable", f"Không chạy được ffprobe: {exc}"))
+        return
+    if completed.returncode != 0:
+        result["issues"].append(_issue("error", "invalid_compressed_audio", "ffprobe không đọc được container audio."))
+        return
+    try:
+        metadata = json.loads(completed.stdout or "{}")
+        streams = [item for item in metadata.get("streams", []) if item.get("codec_type") == "audio"]
+        if not streams:
+            raise ValueError("missing audio stream")
+        stream = streams[0]
+        duration = float(metadata.get("format", {}).get("duration", 0))
+        if not math.isfinite(duration) or duration <= 0:
+            raise ValueError("invalid duration")
+        result["duration_seconds"] = round(duration, 3)
+        result["codec"] = stream.get("codec_name")
+        result["sample_rate"] = int(stream["sample_rate"]) if stream.get("sample_rate") else None
+        result["channels"] = int(stream["channels"]) if stream.get("channels") else None
+        result["container"] = metadata.get("format", {}).get("format_name")
+        result["checks"].append("compressed_metadata")
+    except (ValueError, TypeError, KeyError, json.JSONDecodeError):
+        result["issues"].append(_issue("error", "invalid_audio_metadata", "Container không có metadata audio hợp lệ."))
+        return
+    if not decoder:
+        result["note"] = "Đã đọc metadata bằng ffprobe; chưa có ffmpeg để decode waveform."
+        return
+    try:
+        decoded = subprocess.run(
+            [decoder, "-hide_banner", "-nostats", "-v", "info", "-i", str(path),
+             "-map", "0:a:0", "-vn", "-af",
+             "volumedetect,silencedetect=noise=-50dB:d=2",
+             "-f", "null", "-"],
+            capture_output=True, text=True, timeout=min(max(int(timeout), 1), 120),
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        result["issues"].append(_issue("warning", "ffmpeg_unavailable", f"Không chạy được ffmpeg: {exc}"))
+        return
+    if decoded.returncode != 0:
+        result["issues"].append(_issue("error", "audio_decode_failed", "ffmpeg không giải mã được audio hoàn chỉnh."))
+        return
+    log = (decoded.stderr or "") + "\n" + (decoded.stdout or "")
+    max_match = re.search(r"max_volume:\s*(-?inf|[-+]?\d+(?:\.\d+)?)\s*dB", log, re.I)
+    mean_match = re.search(r"mean_volume:\s*(-?inf|[-+]?\d+(?:\.\d+)?)\s*dB", log, re.I)
+    if not max_match:
+        result["issues"].append(_issue("warning", "waveform_metrics_missing", "ffmpeg không trả về chỉ số mức âm thanh."))
+        return
+    max_volume = float("-inf") if max_match.group(1).lower() == "-inf" else float(max_match.group(1))
+    mean_volume = None
+    if mean_match:
+        mean_volume = float("-inf") if mean_match.group(1).lower() == "-inf" else float(mean_match.group(1))
+    result["peak_dbfs"] = max_volume if math.isfinite(max_volume) else None
+    result["mean_dbfs"] = mean_volume if mean_volume is not None and math.isfinite(mean_volume) else None
+    result["checks"].extend(["compressed_decode", "waveform_levels"])
+    if math.isinf(max_volume) and max_volume < 0:
+        result["issues"].append(_issue("error", "digital_silence", "Audio giải mã chỉ chứa digital silence."))
+    elif max_volume >= -1.0:
+        result["issues"].append(_issue("warning", "clipping_risk", "Peak gần 0 dBFS; có nguy cơ clipping."))
+    if mean_volume is not None and math.isfinite(mean_volume) and mean_volume < -35:
+        result["issues"].append(_issue("warning", "very_low_mean_level", "Mức âm lượng trung bình rất thấp."))
+    silence_durations = [float(value) for value in re.findall(r"silence_duration:\s*([0-9]+(?:\.[0-9]+)?)", log)]
+    long_silences = [value for value in silence_durations if value >= 2.0]
+    result["long_silence_count"] = len(long_silences)
+    result["long_silence_seconds"] = round(sum(long_silences), 3)
+    if long_silences:
+        result["issues"].append(_issue("warning", "long_silence", f"Phát hiện {len(long_silences)} khoảng im lặng liên tục từ 2 giây trở lên."))
+    result["note"] = "Đã decode waveform; QC kỹ thuật không đánh giá phát âm, ngữ điệu hoặc độ tự nhiên của giọng đọc."
 
 
 def analyze_chunk_metadata(chunks, *, duration_ratio=3.0):
@@ -133,8 +225,11 @@ def analyze_chunk_metadata(chunks, *, duration_ratio=3.0):
     }
 
 
-def build_quality_report(paths=(), chunks=()):
-    files = [inspect_audio_file(path) for path in paths]
+def build_quality_report(paths=(), chunks=(), *, ffprobe_path=None, ffmpeg_path=None, timeout=120):
+    files = [
+        inspect_audio_file(path, ffprobe_path=ffprobe_path, ffmpeg_path=ffmpeg_path, timeout=timeout)
+        for path in paths
+    ]
     chunk_report = analyze_chunk_metadata(chunks)
     issues = [issue for item in files for issue in item["issues"]] + chunk_report["issues"]
     return {
