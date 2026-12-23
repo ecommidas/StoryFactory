@@ -47,8 +47,17 @@ def _tracked_generate(provider, model, prompt, api_key, *, stage, attempts,
         "usage": None, "cost": None, "error": "",
     }
     try:
-        output = generate(provider, model, prompt, api_key,
-                          temperature=temperature, max_tokens=max_tokens)
+        response = generate(provider, model, prompt, api_key,
+                            temperature=temperature, max_tokens=max_tokens,
+                            return_metadata=True)
+        if isinstance(response, tuple) and len(response) == 2:
+            output, metadata = response
+            if isinstance(metadata, dict):
+                entry["usage"] = metadata.get("usage")
+                entry["cost"] = metadata.get("cost")
+        else:
+            # Backward-compatible provider adapters and test doubles may return plain text.
+            output = response
         entry["output_hash"] = hashlib.sha256(str(output).encode("utf-8")).hexdigest()
         entry["status"] = "success"
         return output
