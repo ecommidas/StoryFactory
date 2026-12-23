@@ -230,7 +230,8 @@ def set_project_ai_model(project_id, provider_id, model_id, allow_change=False):
         previous_provider = row["ai_provider_id"] or ""
         previous_model = row["ai_model_id"] or ""
         if previous_provider == provider_id and previous_model == model_id:
-            return get_project(project_id)
+            current = conn.execute("SELECT * FROM projects WHERE id=?", (int(project_id),)).fetchone()
+            return dict(current)
         if previous_provider and not allow_change:
             raise ValueError("Dự án đã khóa model. Cần xác nhận rõ ràng trước khi thay đổi.")
         conn.execute("""UPDATE projects
