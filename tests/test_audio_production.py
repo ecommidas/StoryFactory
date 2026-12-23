@@ -333,3 +333,100 @@ def test_rebuilt_audio_asset_download_is_atomic(tmp_path):
     assert captured["path"] == "/static/audio/job-1/chapters/chapter-1.mp3"
     assert captured["stream"] is True
     assert captured["closed"] is True
+
+
+def test_regenerate_speaker_queues_only_matching_chunks_and_preserves_direction():
+    client = TTSStoryClient()
+    calls = []
+    class Response:
+        def json(self):
+            return {"success": True}
+    def fake_request(method, path, **kwargs):
+        calls.append((method, path, kwargs["json"]))
+        return Response()
+    client._request = fake_request
+    chunks = [
+        {"id": "c1", "speaker": "narrator", "text": "First line", "delivery_instruction": "soft"},
+        {"id": "c2", "speaker": "alice", "text": "Other line"},
+        {"id": "c3", "speaker": "narrator", "text": "Second line", "emotion": "angry"},
+    ]
+    result = client.regenerate_speaker(
+        "job-1", "narrator", chunks,
+        voice_payload={"voice": "af_bella"}, engine="kokoro")
+    assert [item["chunk_id"] for item in result["queued"]] == ["c1", "c3"]
+    assert result["failed"] == []
+    assert len(calls) == 2
+    assert calls[0][2]["delivery_instruction"] == "soft"
+    assert calls[0][2]["voice"] == {"voice": "af_bella"}
+    assert calls[0][2]["engine"] == "kokoro"
+    assert calls[1][2]["delivery_instruction"] == "angry"
+
+
+def test_regenerate_speaker_reports_partial_queue_without_retry():
+    client = TTSStoryClient()
+    calls = []
+    class Response:
+        def __init__(self, success):
+            self.success = success
+        def json(self):
+            return {"success": self.success, "error": "busy"}
+    def fake_request(method, path, **kwargs):
+        calls.append(kwargs["json"]["chunk_id"])
+        return Response(len(calls) == 1)
+    client._request = fake_request
+    result = client.regenerate_speaker(
+        "job-1", "narrator",
+        [{"id": "c1", "speaker": "narrator", "text": "one"},
+         {"id": "c2", "speaker": "narrator", "text": "two"},
+         {"id": "c3", "speaker": "narrator", "text": "three"}],
+        voice_payload={"voice": "af_bella"})
+    assert [item["chunk_id"] for item in result["queued"]] == ["c1"]
+    assert result["failed"][0]["chunk_id"] == "c2"
+    assert calls == ["c1", "c2"]
+
+
+def test_preview_chunk_fx_uses_upstream_endpoint_and_checks_audio_mime():
+    client = TTSStoryClient()
+    captured = {}
+    class Response:
+        headers = {"Content-Type": "audio/wav"}
+        content = b"wav-data"
+    def fake_request(method, path, **kwargs):
+        captured.update(method=method, path=path, json=kwargs["json"])
+        return Response()
+    client._request = fake_request
+    assert client.preview_chunk_fx("job-1", "chunk-1", speed=1.25, pitch=-2) == b"wav-data"
+    assert captured == {
+        "method": "POST",
+        "path": "/api/jobs/job-1/review/preview-fx",
+        "json": {"chunk_id": "chunk-1", "speed": 1.25, "pitch": -2.0},
+    }
+
+
+def test_apply_speaker_fx_targets_only_speaker_chunks():
+    client = TTSStoryClient()
+    captured = {}
+    def fake_request(method, path, **kwargs):
+        captured.update(method=method, path=path, json=kwargs["json"])
+        class Response:
+            def json(self):
+                return {"success": True, "processed": 2, "errors": None}
+        return Response()
+    client._request = fake_request
+    result = client.apply_speaker_fx(
+        "job-1", "narrator",
+        [{"id": "c1", "speaker": "narrator"}, {"id": "c2", "speaker": "alice"},
+         {"id": "c3", "speaker": "narrator"}],
+        speed=1.1, pitch=1.5)
+    assert result["processed"] == 2
+    assert result["selected_chunks"] == 2
+    assert [x["chunk_id"] for x in captured["json"]["chunks"]] == ["c1", "c3"]
+    assert captured["path"] == "/api/jobs/job-1/review/apply-fx"
+
+
+@pytest.mark.parametrize(("speed", "pitch"), [(0.4, 0), (2.1, 0), (1, 13), (True, 0)])
+def test_fx_values_are_validated(speed, pitch):
+    client = TTSStoryClient()
+    with pytest.raises(ValueError):
+        client.preview_chunk_fx("job-1", "chunk-1", speed=speed, pitch=pitch)
+
