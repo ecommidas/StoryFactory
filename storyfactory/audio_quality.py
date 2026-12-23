@@ -149,8 +149,8 @@ def _inspect_compressed(path, result, *, ffprobe_path=None, ffmpeg_path=None, ti
         result["issues"].append(_issue("error", "audio_decode_failed", "ffmpeg không giải mã được audio hoàn chỉnh."))
         return
     log = (decoded.stderr or "") + "\n" + (decoded.stdout or "")
-    max_match = re.search(r"max_volume:\\s*(-?inf|[-+]?\\d+(?:\\.\\d+)?)\\s*dB", log, re.I)
-    mean_match = re.search(r"mean_volume:\\s*(-?inf|[-+]?\\d+(?:\\.\\d+)?)\\s*dB", log, re.I)
+    max_match = re.search(r"max_volume:\s*(-?inf|[-+]?\d+(?:\.\d+)?)\s*dB", log, re.I)
+    mean_match = re.search(r"mean_volume:\s*(-?inf|[-+]?\d+(?:\.\d+)?)\s*dB", log, re.I)
     if not max_match:
         result["issues"].append(_issue("warning", "waveform_metrics_missing", "ffmpeg không trả về chỉ số mức âm thanh."))
         return
@@ -167,7 +167,7 @@ def _inspect_compressed(path, result, *, ffprobe_path=None, ffmpeg_path=None, ti
         result["issues"].append(_issue("warning", "clipping_risk", "Peak gần 0 dBFS; có nguy cơ clipping."))
     if mean_volume is not None and math.isfinite(mean_volume) and mean_volume < -35:
         result["issues"].append(_issue("warning", "very_low_mean_level", "Mức âm lượng trung bình rất thấp."))
-    silence_durations = [float(value) for value in re.findall(r"silence_duration:\\s*([0-9]+(?:\\.[0-9]+)?)", log)]
+    silence_durations = [float(value) for value in re.findall(r"silence_duration:\s*([0-9]+(?:\.[0-9]+)?)", log)]
     long_silences = [value for value in silence_durations if value >= 2.0]
     result["long_silence_count"] = len(long_silences)
     result["long_silence_seconds"] = round(sum(long_silences), 3)
