@@ -186,17 +186,18 @@ with source_tab:
         st.markdown("### 1. Thêm nguồn vào dự án")
         with st.expander("Nhập file văn bản / phụ đề / audio / video", expanded=False):
             uploads = st.file_uploader(
-                "Văn bản/phụ đề: tối đa 5 MB · Audio: tối đa 250 MB · Video hiện chỉ nhận diện định dạng, chưa lưu/xử lý file gốc.",
-                type=["txt", "md", "markdown", "html", "htm", "srt", "vtt",
+                "TXT/MD/HTML/phụ đề và DOCX/EPUB/PDF: tối đa 5 MB · Audio: tối đa 250 MB · Video hiện chỉ nhận diện định dạng, chưa lưu/xử lý file gốc.",
+                type=["txt", "md", "markdown", "html", "htm", "srt", "vtt", "docx", "epub", "pdf",
                       "mp3", "wav", "m4a", "aac", "flac", "ogg", "opus",
                       "mp4", "mov", "mkv", "webm"],
                 accept_multiple_files=True, key="source_file_upload")
             if st.button("Lưu file vào thư viện", disabled=not uploads, key="save_source_files"):
-                added, duplicates, errors = 0, 0, []
+                added, duplicates, errors, warnings = 0, 0, [], []
                 for uploaded in uploads:
                     try:
                         raw_file = uploaded.getvalue()
                         doc = inspect_source_file(uploaded.name, raw_file).to_dict()
+                        warnings.extend(f"{uploaded.name}: {warning}" for warning in doc.get("warnings", []))
                         if doc["kind"] == "audio":
                             doc["media_path"] = store_audio_file(
                                 APP_DIR / "data", project["id"], uploaded.name, raw_file, doc["sha256"])
@@ -209,6 +210,8 @@ with source_tab:
                     st.success(f"Đã thêm {added} nguồn.")
                 if duplicates:
                     st.info(f"Bỏ qua {duplicates} file trùng nội dung.")
+                for warning in warnings:
+                    st.warning(warning)
                 for error in errors:
                     st.error(error)
                 st.rerun()
