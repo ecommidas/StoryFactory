@@ -1080,6 +1080,8 @@ with benchmark_tab:
     if result:
         st.markdown("### Kết quả lần chạy gần nhất")
         st.caption(f"Tổng thời gian: {result['seconds']} giây · Chế độ: {result['mode']}")
+        if result.get("setup_error"):
+            st.error(f"Không thể tạo outline chung: {result['setup_error']}")
         attempts = result.get("attempts", [])
         if attempts:
             st.markdown("#### Dấu vết từng lượt gọi model")
