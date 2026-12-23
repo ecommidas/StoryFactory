@@ -19,24 +19,23 @@ Gemini usage is subject to current quotas, pricing and Google terms. Check AI St
 ## Core Writer workflow
 1. Create a project and describe the story premise.
 2. Choose Inspired Creation or Adaptation.
-3. Paste transcript / authorized source text in **Nguồn & phân tích**.
-4. Analyze the source and generate a structured outline.
+3. Import TXT, Markdown, HTML, subtitle, DOCX, EPUB or PDF sources in **Nguồn & phân tích**, or add a URL as a reference.
+4. Review extraction warnings, analyze the source and generate a structured outline.
 5. Write chapters one at a time. Chapters and continuity summaries are saved locally.
 6. Export Full and generate a Short version (<10-minute target) from Full.
 
 Inspired Creation extracts high-level craft principles only; it must not reproduce source-specific characters, scenes, dialogue or plot sequences. Adaptation requires the user to confirm ownership, permission, or verified public-domain status. A public audiobook URL is not automatically permission to reuse its transcript.
 
 ## Current limitations
-Source ingestion currently accepts pasted text. URL fetching, audiobook transcription, TTS, video rendering and automated publishing are future modules. Short is currently text only; actual duration depends on TTS voice and speed.
-
+PDFs must contain a text layer; scanned PDFs need OCR before import. DOCX/EPUB/PDF extraction preserves text, not original layout, images, or all tables. URL entries are references only and are not fetched automatically. Audio/video transcription requires the optional transcription engine. TTS audio production is integrated through a separately installed TTS-Story service; video rendering and automated publishing remain future modules. Short is currently a text version; actual duration depends on TTS voice and speed.
 
 ## Integration foundation (in progress)
-
-The current development branch adds an engine status panel and isolated engine install locations. StoryForge, StoryCraft Agent and TTS-Story are planned as optional, separately installed engines; they are not bundled into the base portable EXE yet. This avoids Python dependency conflicts and keeps large TTS model weights out of the download.
+The development branch adds isolated optional engine install locations. StoryForge and StoryCraft Agent are not bundled into the base portable EXE; TTS-Story is integrated through its separate installation. This avoids Python dependency conflicts and keeps large TTS model weights out of the download.
 
 See:
 - [Repository audit](docs/AUDIT_2026-12-22.md)
 - [Target architecture](docs/ARCHITECTURE.md)
 - [Integration plan](docs/INTEGRATION_PLAN.md)
+- [Source intake and extraction](docs/SOURCE_INTAKE.md)
 
-The development branch is `feat/modular-integration-foundation`. A Windows Actions build is triggered for feature branches so the integration foundation can be tested before merging to `main`.
+The development branch is `feat/modular-integration-foundation`. Windows Actions builds are triggered for feature branches so integration work can be tested before merging to `main`.
