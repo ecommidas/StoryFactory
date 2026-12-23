@@ -27,7 +27,7 @@ from storyfactory.writer import analyze_source, analyze_story_blueprint, create_
 from storyfactory.providers import PROVIDERS, load_keys, save_keys
 from storyfactory.benchmark import run_benchmark
 from storyfactory.core import APP_DIR
-from storyfactory.integrations import EngineRegistry
+from storyfactory.integrations import EngineRegistry\nfrom storyfactory.usage_analytics import summarize_usage
 
 st.set_page_config(page_title="Story Factory", page_icon="📚", layout="wide")
 st.title("📚 Story Factory")
@@ -1202,3 +1202,55 @@ with benchmark_tab:
                 } for item in attempts], use_container_width=True, hide_index=True)
             else:
                 st.caption("Lượt chạy cũ chưa có dữ liệu provenance chi tiết.")
+
+
+with usage_tab:
+    st.subheader("AI Usage · Theo dõi mức sử dụng")
+    st.caption(
+        "Tổng hợp telemetry từ các lượt sáng tác và benchmark đã lưu. "
+        "Chỉ hiển thị token do provider báo cáo; không ước tính chi phí khi thiếu dữ liệu billing."
+    )
+    with st.spinner("Đang tổng hợp lịch sử AI..."):
+        generation_rows = list_generation_records(limit=10000)
+        benchmark_attempt_rows = []
+        for saved_run in list_benchmark_runs(limit=1000):
+            benchmark_attempt_rows.extend(list_benchmark_attempts(saved_run["id"]))
+        usage_report = summarize_usage(generation_rows, benchmark_attempt_rows)
+    totals = usage_report["totals"]
+    metric_cols = st.columns(4)
+    metric_cols[0].metric("Tổng lượt gọi", f'{totals["calls"]:,}')
+    metric_cols[1].metric("Lượt thành công", f'{totals["success"]:,}')
+    metric_cols[2].metric("Tổng token đã báo cáo", f'{totals["total_tokens"]:,}')
+    metric_cols[3].metric("Lượt thiếu usage", f'{totals["usage_unavailable"]:,}')
+    detail_cols = st.columns(3)
+    detail_cols[0].metric("Input tokens", f'{totals["input_tokens"]:,}')
+    detail_cols[1].metric("Output tokens", f'{totals["output_tokens"]:,}')
+    detail_cols[2].metric("Thời gian xử lý", f'{totals["duration_ms"] / 1000:,.1f} giây')
+    st.caption(
+        f'Lượt lỗi: {totals["errors"]:,}. Dữ liệu hiện có không cung cấp chi phí thực tế đồng nhất; '
+        "các trường cost chưa được quy đổi hoặc suy đoán."
+    )
+    if usage_report["by_model_task"]:
+        st.markdown("#### Chi tiết theo provider / model / tác vụ")
+        st.dataframe([{
+            "Provider": item["provider"],
+            "Model": item["model"],
+            "Tác vụ": item["task"],
+            "Lượt gọi": item["calls"],
+            "Thành công": item["success"],
+            "Lỗi": item["errors"],
+            "Input tokens": item["input_tokens"],
+            "Output tokens": item["output_tokens"],
+            "Tổng tokens": item["total_tokens"],
+            "Thiếu usage": item["usage_unavailable"],
+            "Thời gian (giây)": round(item["duration_ms"] / 1000, 1),
+        } for item in usage_report["by_model_task"]], use_container_width=True, hide_index=True)
+    else:
+        st.info("Chưa có lịch sử AI. Hãy tạo outline/chapter hoặc chạy benchmark để bắt đầu ghi nhận.")
+    with st.expander("Giới hạn và cách hiểu dữ liệu"):
+        st.markdown(
+            "- Token chỉ được cộng khi provider trả metadata usage; lượt không có metadata được đếm riêng.\n"
+            "- Benchmark và sáng tác được tách theo loại tác vụ, tránh gộp nhầm stage.\n"
+            "- Chi phí tiền tệ chưa được tính vì các provider không trả billing metadata theo cùng một chuẩn.\n"
+            "- Bảng này đọc dữ liệu local trong SQLite; không gửi lịch sử sang dịch vụ phân tích bên ngoài."
+        )
