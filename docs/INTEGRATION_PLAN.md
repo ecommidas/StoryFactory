@@ -19,6 +19,7 @@
 - [x] Persist model/provider/version, prompt/style/output hashes, duration, status and provider-reported token usage for story-generation calls.
 - [x] Lock provider/model per project; require explicit confirmation and retain model-change history.
 - [x] Persist benchmark inputs, outputs, model identifiers, prompt/style/output hashes, latency, and provider-reported token usage; monetary cost remains unavailable when providers do not report it.
+- [x] Add local AI Usage dashboard for generation and benchmark token/latency/error aggregation without fabricating monetary cost.
 
 ## Phase 2 — Source intake
 - [x] Import TXT, Markdown, DOCX, EPUB and PDF with extraction warnings.
