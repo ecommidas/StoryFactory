@@ -737,6 +737,91 @@ with audio_tab:
                                     st.error(f"Không mở được Chunk Review: {exc}")
                             if review_state:
                                 chunks = review_state.get("chunks") or []
+                                # Speaker-wide regeneration uses the upstream per-chunk endpoint,
+                                # preserving each chunk's text and delivery direction.
+                                speaker_names = sorted({str(item.get("speaker") or "default") for item in chunks})
+                                with st.expander("Speaker-wide Bulk Regeneration · Tạo lại toàn bộ lời của một speaker", expanded=False):
+                                    if not speaker_names:
+                                        st.caption("Chưa có speaker/chunk để xử lý.")
+                                    else:
+                                        bulk_speaker = st.selectbox(
+                                            "Speaker cần tạo lại", speaker_names,
+                                            key=f"tts_bulk_speaker_{production['id']}")
+                                        speaker_chunks = [
+                                            item for item in chunks
+                                            if str(item.get("speaker") or "default") == bulk_speaker
+                                        ]
+                                        first_assignment = next(
+                                            (item.get("voice_assignment") for item in speaker_chunks
+                                             if isinstance(item.get("voice_assignment"), dict)
+                                             and item.get("voice_assignment")),
+                                            None)
+                                        if first_assignment is None:
+                                            first_voice = next((item.get("voice") for item in speaker_chunks if item.get("voice")), "")
+                                            first_assignment = {"voice": first_voice} if first_voice else {}
+                                        st.caption(f"{len(speaker_chunks)} chunk thuộc speaker này. Hệ thống sẽ gửi từng chunk riêng để giữ nguyên nội dung và voice direction.")
+                                        bulk_engine = st.text_input(
+                                            "Engine override (để trống = engine gốc của job)",
+                                            value=str(next((item.get("engine") for item in speaker_chunks if item.get("engine")), production.get("engine_id") or "")),
+                                            key=f"tts_bulk_engine_{production['id']}_{bulk_speaker}")
+                                        bulk_voice_text = st.text_area(
+                                            "Voice assignment áp dụng cho speaker · JSON",
+                                            value=json.dumps(first_assignment, ensure_ascii=False, indent=2),
+                                            height=110,
+                                            key=f"tts_bulk_voice_{production['id']}_{bulk_speaker}")
+                                        bulk_regen_confirm = st.checkbox(
+                                            f"Xác nhận tạo lại {len(speaker_chunks)} chunk cho speaker {bulk_speaker}",
+                                            key=f"tts_bulk_confirm_{production['id']}_{bulk_speaker}")
+                                        if st.button(
+                                            "Tạo lại toàn bộ speaker",
+                                            type="primary",
+                                            disabled=(has_active_regen if 'has_active_regen' in locals() else bool((review_state.get("review") or {}).get("has_active_regen")) or not bulk_regen_confirm or not speaker_chunks),
+                                            key=f"tts_bulk_regen_{production['id']}_{bulk_speaker}"):
+                                            try:
+                                                bulk_voice_payload = json.loads(bulk_voice_text)
+                                                if not isinstance(bulk_voice_payload, dict) or not bulk_voice_payload:
+                                                    raise ValueError("Voice assignment phải là JSON object không rỗng.")
+                                                client.restore_library_review(production["job_id"])
+                                                bulk_result = client.regenerate_speaker(
+                                                    production["job_id"], bulk_speaker, speaker_chunks,
+                                                    voice_payload=bulk_voice_payload,
+                                                    engine=bulk_engine.strip() or None)
+                                                st.session_state[review_key] = client.review_chunks(production["job_id"])
+                                                st.success(f"Đã gửi {len(bulk_result['queued'])}/{bulk_result['total']} chunk cho speaker {bulk_speaker}.")
+                                                if bulk_result["failed"]:
+                                                    st.warning("Có lỗi giữa chừng; không tự gửi lại để tránh tạo job trùng: " + json.dumps(bulk_result["failed"], ensure_ascii=False))
+                                                st.rerun()
+                                            except Exception as exc:
+                                                st.error(f"Bulk regeneration thất bại: {exc}")
+                                        st.divider()
+                                        st.markdown("**Áp dụng FX cho toàn bộ speaker**")
+                                        bulk_fx_speed = st.slider(
+                                            "Speed", 0.5, 2.0, 1.0, 0.05,
+                                            key=f"tts_bulk_fx_speed_{production['id']}_{bulk_speaker}")
+                                        bulk_fx_pitch = st.slider(
+                                            "Pitch (semitones)", -6.0, 6.0, 0.0, 0.5,
+                                            key=f"tts_bulk_fx_pitch_{production['id']}_{bulk_speaker}")
+                                        bulk_fx_confirm = st.checkbox(
+                                            "Tôi hiểu FX sẽ ghi đè trực tiếp lên audio chunk hiện tại.",
+                                            key=f"tts_bulk_fx_confirm_{production['id']}_{bulk_speaker}")
+                                        if st.button(
+                                            f"Áp dụng FX cho {len(speaker_chunks)} chunk",
+                                            disabled=(not bulk_fx_confirm or not speaker_chunks or
+                                                      (abs(bulk_fx_speed - 1.0) < 0.001 and abs(bulk_fx_pitch) < 0.001) or
+                                                      bool((review_state.get("review") or {}).get("has_active_regen"))),
+                                            key=f"tts_bulk_fx_apply_{production['id']}_{bulk_speaker}"):
+                                            try:
+                                                client.restore_library_review(production["job_id"])
+                                                fx_result = client.apply_speaker_fx(
+                                                    production["job_id"], bulk_speaker, speaker_chunks,
+                                                    speed=bulk_fx_speed, pitch=bulk_fx_pitch)
+                                                st.session_state[review_key] = client.review_chunks(production["job_id"])
+                                                st.success(f"Đã áp dụng FX cho {fx_result.get('processed', 0)} chunk.")
+                                                if fx_result.get("errors"):
+                                                    st.warning("Một số chunk không được xử lý: " + "; ".join(fx_result["errors"]))
+                                                st.rerun()
+                                            except Exception as exc:
+                                                st.error(f"Không áp dụng được FX cho speaker: {exc}")
                                 with st.expander("Audio Quality Control · Kiểm tra file và chunk", expanded=False):
                                     st.caption("Kiểm tra file thiếu/rỗng, WAV digital silence và bất thường thời lượng chunk. Với MP3/M4A/OGG, bản Portable chỉ kiểm tra file và metadata; chưa phân tích waveform.")
                                     qc_paths = []
@@ -813,6 +898,48 @@ with audio_tab:
                                         value=str(selected_chunk.get("delivery_instruction") or selected_chunk.get("emotion") or ""),
                                         height=70,
                                         key=f"tts_chunk_direction_{production['id']}_{chunk_id}")
+                                    st.markdown("#### FX Preview & Edit · Thử và áp dụng hiệu ứng")
+                                    fx_speed = st.slider(
+                                        "Speed của chunk", 0.5, 2.0, 1.0, 0.05,
+                                        key=f"tts_chunk_fx_speed_{production['id']}_{chunk_id}")
+                                    fx_pitch = st.slider(
+                                        "Pitch của chunk (semitones)", -6.0, 6.0, 0.0, 0.5,
+                                        key=f"tts_chunk_fx_pitch_{production['id']}_{chunk_id}")
+                                    fx_col_preview, fx_col_apply = st.columns(2)
+                                    with fx_col_preview:
+                                        if st.button(
+                                            "Preview FX (không ghi đè audio)",
+                                            disabled=(abs(fx_speed - 1.0) < 0.001 and abs(fx_pitch) < 0.001),
+                                            key=f"tts_chunk_fx_preview_{production['id']}_{chunk_id}"):
+                                            try:
+                                                preview_bytes = client.preview_chunk_fx(
+                                                    production["job_id"], chunk_id,
+                                                    speed=fx_speed, pitch=fx_pitch)
+                                                st.session_state[f"tts_fx_preview_{production['id']}_{chunk_id}"] = preview_bytes
+                                            except Exception as exc:
+                                                st.error(f"Preview FX thất bại: {exc}")
+                                    preview_bytes = st.session_state.get(f"tts_fx_preview_{production['id']}_{chunk_id}")
+                                    if preview_bytes:
+                                        st.audio(preview_bytes, format="audio/wav")
+                                    with fx_col_apply:
+                                        apply_fx_confirm = st.checkbox(
+                                            "Xác nhận ghi đè audio chunk",
+                                            key=f"tts_chunk_fx_confirm_{production['id']}_{chunk_id}")
+                                        if st.button(
+                                            "Apply FX vào chunk",
+                                            disabled=(not apply_fx_confirm or has_active_regen or
+                                                      (abs(fx_speed - 1.0) < 0.001 and abs(fx_pitch) < 0.001)),
+                                            key=f"tts_chunk_fx_apply_{production['id']}_{chunk_id}"):
+                                            try:
+                                                client.restore_library_review(production["job_id"])
+                                                fx_result = client.apply_chunk_fx(
+                                                    production["job_id"],
+                                                    [{"chunk_id": chunk_id, "speed": fx_speed, "pitch": fx_pitch}])
+                                                st.session_state[review_key] = client.review_chunks(production["job_id"])
+                                                st.success(f"Đã áp dụng FX cho {fx_result.get('processed', 0)} chunk.")
+                                                st.rerun()
+                                            except Exception as exc:
+                                                st.error(f"Apply FX thất bại: {exc}")
                                     regen_tasks = review_state.get("regen_tasks") or {}
                                     chunk_task = regen_tasks.get(chunk_id) or {}
                                     review_meta = review_state.get("review") or {}
