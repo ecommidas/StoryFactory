@@ -27,7 +27,8 @@ from storyfactory.writer import analyze_source, analyze_story_blueprint, create_
 from storyfactory.providers import PROVIDERS, load_keys, save_keys
 from storyfactory.benchmark import run_benchmark
 from storyfactory.core import APP_DIR
-from storyfactory.integrations import EngineRegistry\nfrom storyfactory.usage_analytics import summarize_usage
+from storyfactory.integrations import EngineRegistry
+from storyfactory.usage_analytics import summarize_usage
 
 st.set_page_config(page_title="Story Factory", page_icon="📚", layout="wide")
 st.title("📚 Story Factory")
