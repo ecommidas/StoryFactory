@@ -78,10 +78,12 @@ def test_pdf_blank_scan_is_rejected_with_ocr_guidance():
         inspect_source_file("scan.pdf", buffer.getvalue())
 
 
-def test_rejects_oversized_archive_expansion():
+def test_rejects_oversized_archive_expansion(monkeypatch):
+    import storyfactory.source_intake as intake
+    monkeypatch.setattr(intake, "MAX_ARCHIVE_UNPACKED_BYTES", 100)
     data = _zip_bytes({"large.txt": b"x" * 1024})
     with pytest.raises(ValueError, match="50 MB"):
-        inspect_source_file("book.epub", data, max_bytes=10_000)
+        inspect_source_file("book.epub", data)
 
 
 def test_audio_is_registered_without_fake_transcription():
