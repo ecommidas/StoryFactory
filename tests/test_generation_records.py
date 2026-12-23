@@ -17,7 +17,7 @@ def test_schema_migration_is_idempotent_and_preserves_old_data(tmp_path, monkeyp
     with core.connect() as conn:
         conn.execute("INSERT INTO generation_records (task_type,provider_id,model_id,prompt_hash,status,created_at) VALUES ('old','x','m','h','success','now')")
     with core.connect() as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 9
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 10
         assert conn.execute("SELECT COUNT(*) FROM projects WHERE id=?", (project_id,)).fetchone()[0] == 1
         assert conn.execute("SELECT COUNT(*) FROM stories WHERE id=?", (story_id,)).fetchone()[0] == 1
         assert conn.execute("SELECT COUNT(*) FROM generation_records").fetchone()[0] == 1
@@ -169,3 +169,45 @@ def test_story_blueprint_analyzer_validates_schema_and_chapter_count(monkeypatch
         writer.analyze_story_blueprint(
             "A lighthouse keeper hears a signal.", "Mystery", "inspired", "Style",
             "key", chapter_count=3)
+
+
+
+def test_project_model_is_locked_and_changes_require_explicit_confirmation(tmp_path, monkeypatch):
+    import pytest
+    _isolated_db(tmp_path, monkeypatch)
+    project_id = core.create_project(
+        "Locked project", "Fantasy", "Premise",
+        provider_id="gemini", model_id="gemini-3.8-flash")
+    project = core.get_project(project_id)
+    assert project["ai_provider_id"] == "gemini"
+    assert project["ai_model_id"] == "gemini-3.8-flash"
+    history = core.list_project_model_history(project_id)
+    assert len(history) == 1
+    assert history[0]["previous_provider_id"] == ""
+
+    with pytest.raises(ValueError, match="đã khóa model"):
+        core.set_project_ai_model(project_id, "groq", "openai/gpt-oss-20b")
+    unchanged = core.get_project(project_id)
+    assert unchanged["ai_provider_id"] == "gemini"
+    assert unchanged["ai_model_id"] == "gemini-3.8-flash"
+
+    changed = core.set_project_ai_model(
+        project_id, "groq", "openai/gpt-oss-20b", allow_change=True)
+    assert changed["ai_provider_id"] == "groq"
+    assert changed["ai_model_id"] == "openai/gpt-oss-20b"
+    history = core.list_project_model_history(project_id)
+    assert len(history) == 2
+    assert history[0]["previous_provider_id"] == "gemini"
+    assert history[0]["previous_model_id"] == "gemini-3.8-flash"
+
+
+def test_legacy_project_can_be_locked_without_inferred_model(tmp_path, monkeypatch):
+    _isolated_db(tmp_path, monkeypatch)
+    project_id = core.create_project("Legacy", "Fantasy", "Premise")
+    project = core.get_project(project_id)
+    assert project["ai_provider_id"] == ""
+    assert project["ai_model_id"] == ""
+    locked = core.set_project_ai_model(project_id, "ollama", "qwen3.5:9b")
+    assert locked["ai_provider_id"] == "ollama"
+    assert locked["ai_model_id"] == "qwen3.5:9b"
+    assert len(core.list_project_model_history(project_id)) == 1
