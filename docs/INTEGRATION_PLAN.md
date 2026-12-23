@@ -32,7 +32,9 @@
 - [ ] Add CPU-friendly defaults and optional cloud TTS.
 - [x] Add chapter ZIP download and M4B request/progress/download controls.
 - [x] Add per-chunk preview, text/voice-direction edits, targeted regeneration, and chapter/Full Story rebuild controls.
-- [ ] Add chunk-level FX preview/editing, speaker-wide bulk regeneration, chapter stitching and duration checks.
+- [ ] Add chunk-level FX preview/editing and speaker-wide bulk regeneration.
+- [x] Add deterministic audio QC for missing/empty files, WAV digital silence, and chunk-duration outliers.
+- [ ] Add decoded waveform analysis for compressed formats and real-engine end-to-end synthesis checks.
 
 ## Phase 4 — Release
 - [ ] Windows 10/11 clean-machine test.
@@ -60,6 +62,5 @@
 - Setup and use: `docs/AUDIO_PRODUCTION.md`.
 - Completed in the audio chapter-export increment: chapter ZIP download plus M4B request, progress refresh and local download.
 - Completed in the chunk-review increment: completed-job review restore, chunk list/preview, targeted chunk regeneration, and chapter/Full Story rebuild.
-- Remaining: chunk-level FX preview/editing, speaker-wide bulk regeneration, duration checks, and a full end-to-end synthesis test with a configured real TTS engine.
-- Completed in the chunk-review increment: completed-job review restore, chunk list/preview, targeted chunk regeneration, and chapter/Full Story rebuild.
-- Remaining: chunk-level FX preview/editing, speaker-wide bulk regeneration, duration checks, and a full end-to-end synthesis test with a configured real TTS engine.
+- Added lightweight Audio Quality Control: file presence/size checks, WAV PCM header and digital-silence checks, and chunk duration metadata outlier detection.
+- Remaining: chunk-level FX preview/editing, speaker-wide bulk regeneration, compressed-audio waveform analysis, and a full end-to-end synthesis test with a configured real TTS engine.
