@@ -235,12 +235,12 @@ with source_tab:
         story = get_story(story_id)
         project = get_project(story["project_id"])
         project_style = project.get("style_snapshot") or style
-        project_project_writer_provider = project.get("ai_provider_id") or ""
-        project_project_writer_model = project.get("ai_model_id") or ""
-        project_project_writer_api_key = keys.get(project_project_writer_provider, "")
-        project_project_writer_ready = bool(project_project_writer_provider and project_project_writer_model) and (
-            project_project_writer_provider == "ollama" or bool(project_project_writer_api_key.strip()))
-        st.caption(f"Project AI lock: {project_project_writer_provider or 'chưa khóa'} / {project_project_writer_model or 'chưa khóa'}")
+        project_writer_provider = project.get("ai_provider_id") or ""
+        project_writer_model = project.get("ai_model_id") or ""
+        project_writer_api_key = keys.get(project_writer_provider, "")
+        project_writer_ready = bool(project_writer_provider and project_writer_model) and (
+            project_writer_provider == "ollama" or bool(project_writer_api_key.strip()))
+        st.caption(f"Project AI lock: {project_writer_provider or 'chưa khóa'} / {project_writer_model or 'chưa khóa'}")
 
         st.markdown("### 1. Thêm nguồn vào dự án")
         with st.expander("Nhập file văn bản / phụ đề / audio / video", expanded=False):
@@ -547,12 +547,12 @@ with manuscript_tab:
         story = get_story(story_id)
         project = get_project(story["project_id"])
         project_style = project.get("style_snapshot") or style
-        project_project_writer_provider = project.get("ai_provider_id") or ""
-        project_project_writer_model = project.get("ai_model_id") or ""
-        project_project_writer_api_key = keys.get(project_project_writer_provider, "")
-        project_project_writer_ready = bool(project_project_writer_provider and project_project_writer_model) and (
-            project_project_writer_provider == "ollama" or bool(project_project_writer_api_key.strip()))
-        st.caption(f"Project AI lock: {project_project_writer_provider or 'chưa khóa'} / {project_project_writer_model or 'chưa khóa'}")
+        project_writer_provider = project.get("ai_provider_id") or ""
+        project_writer_model = project.get("ai_model_id") or ""
+        project_writer_api_key = keys.get(project_writer_provider, "")
+        project_writer_ready = bool(project_writer_provider and project_writer_model) and (
+            project_writer_provider == "ollama" or bool(project_writer_api_key.strip()))
+        st.caption(f"Project AI lock: {project_writer_provider or 'chưa khóa'} / {project_writer_model or 'chưa khóa'}")
         if not story["outline_json"]:
             st.warning("Tạo outline trước.")
         else:
