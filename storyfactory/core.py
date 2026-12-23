@@ -133,7 +133,26 @@ def connect():
         FOREIGN KEY(story_id) REFERENCES stories(id)
     )""")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_audio_productions_story ON audio_productions(story_id, id DESC)")
-    conn.execute("PRAGMA user_version = 7")
+    conn.execute("""CREATE TABLE IF NOT EXISTS benchmark_attempts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        benchmark_run_id INTEGER NOT NULL,
+        stage TEXT NOT NULL,
+        provider_id TEXT NOT NULL,
+        model_id TEXT NOT NULL,
+        model_version TEXT NOT NULL DEFAULT '',
+        prompt_hash TEXT NOT NULL,
+        output_hash TEXT NOT NULL DEFAULT '',
+        style_hash TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL,
+        duration_ms INTEGER NOT NULL DEFAULT 0,
+        error_message TEXT NOT NULL DEFAULT '',
+        usage_json TEXT NOT NULL DEFAULT 'null',
+        cost_json TEXT NOT NULL DEFAULT 'null',
+        created_at TEXT NOT NULL,
+        FOREIGN KEY(benchmark_run_id) REFERENCES benchmark_runs(id) ON DELETE CASCADE
+    )""")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_benchmark_attempts_run ON benchmark_attempts(benchmark_run_id, id)")
+    conn.execute("PRAGMA user_version = 8")
     conn.commit()
     return conn
 
@@ -293,16 +312,51 @@ def diagnose(text):
 
 
 def save_benchmark_run(mode, premise, result_json):
+    payload = json.loads(result_json) if isinstance(result_json, str) else result_json
+    if not isinstance(payload, dict):
+        raise ValueError("Kết quả benchmark phải là JSON object.")
+    attempts = payload.get("attempts", [])
+    if not isinstance(attempts, list):
+        raise ValueError("Danh sách benchmark attempts không hợp lệ.")
+    now = datetime.now(timezone.utc).isoformat()
     with connect() as conn:
         cur = conn.execute("INSERT INTO benchmark_runs (mode,premise,result_json,created_at) VALUES (?,?,?,?)",
-            (mode, premise, result_json, datetime.now(timezone.utc).isoformat()))
-        return int(cur.lastrowid)
+            (str(mode), str(premise), json.dumps(payload, ensure_ascii=False), now))
+        run_id = int(cur.lastrowid)
+        for item in attempts:
+            if not isinstance(item, dict):
+                continue
+            provider = str(item.get("provider", ""))[:100]
+            model = str(item.get("model", ""))[:255]
+            prompt_hash = str(item.get("prompt_hash", ""))
+            if not provider or not model or len(prompt_hash) != 64:
+                continue
+            usage = item.get("usage")
+            cost = item.get("cost")
+            conn.execute("""INSERT INTO benchmark_attempts
+                (benchmark_run_id,stage,provider_id,model_id,model_version,prompt_hash,
+                 output_hash,style_hash,status,duration_ms,error_message,usage_json,cost_json,created_at)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (run_id, str(item.get("stage", "generation"))[:80], provider, model,
+                 str(item.get("model_version", model))[:255], prompt_hash,
+                 str(item.get("output_hash", "")), str(item.get("style_hash", payload.get("style_hash", ""))),
+                 str(item.get("status", "unknown"))[:30], max(0, int(item.get("duration_ms", 0) or 0)),
+                 str(item.get("error", ""))[:1000], json.dumps(usage, ensure_ascii=False),
+                 json.dumps(cost, ensure_ascii=False), now))
+        return run_id
 
 
 def list_benchmark_runs(limit=30):
     with connect() as conn:
         return [dict(row) for row in conn.execute(
             "SELECT * FROM benchmark_runs ORDER BY id DESC LIMIT ?", (int(limit),))]
+
+
+def list_benchmark_attempts(benchmark_run_id):
+    with connect() as conn:
+        return [dict(row) for row in conn.execute(
+            "SELECT * FROM benchmark_attempts WHERE benchmark_run_id=? ORDER BY id",
+            (int(benchmark_run_id),))]
 
 
 def add_source_document(project_id, document):

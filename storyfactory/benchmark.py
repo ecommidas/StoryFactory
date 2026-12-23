@@ -34,13 +34,57 @@ PREMISE: {premise}
 Tự xây dựng cốt truyện, nhân vật và viết chương mở đầu hoàn chỉnh khoảng 900-1200 từ.
 Không sao chép tác phẩm có sẵn. Chỉ trả truyện."""
 
+def _tracked_generate(provider, model, prompt, api_key, *, stage, attempts,
+                      style_hash, temperature=0.8, max_tokens=6000):
+    import hashlib
+
+    started = time.perf_counter()
+    entry = {
+        "stage": stage, "provider": provider, "model": model,
+        "model_version": model,  # provider model identifier is the only version exposed by this adapter
+        "prompt_hash": hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
+        "output_hash": "", "status": "running", "duration_ms": 0,
+        "usage": None, "cost": None, "error": "",
+    }
+    try:
+        response = generate(provider, model, prompt, api_key,
+                            temperature=temperature, max_tokens=max_tokens,
+                            return_metadata=True)
+        if isinstance(response, tuple) and len(response) == 2:
+            output, metadata = response
+            if isinstance(metadata, dict):
+                entry["usage"] = metadata.get("usage")
+                entry["cost"] = metadata.get("cost")
+        else:
+            # Backward-compatible provider adapters and test doubles may return plain text.
+            output = response
+        entry["output_hash"] = hashlib.sha256(str(output).encode("utf-8")).hexdigest()
+        entry["status"] = "success"
+        return output
+    except Exception as exc:
+        entry["status"] = "error"
+        entry["error"] = str(exc)[:1000]
+        raise
+    finally:
+        entry["duration_ms"] = round((time.perf_counter() - started) * 1000)
+        entry["seconds"] = round(entry["duration_ms"] / 1000, 3)
+        entry["style_hash"] = style_hash
+        attempts.append(entry)
+
+
 def run_benchmark(models, mode, premise, genre, style, api_keys, chapter_number=1, evaluator=None):
     if len(models) != 3:
         raise ValueError("Benchmark mặc định cần đúng 3 model.")
-    started = time.time()
+    if mode not in {"same_outline", "independent"}:
+        raise ValueError("Chế độ benchmark không hợp lệ.")
+    import hashlib
+
+    started = time.perf_counter()
+    style_hash = hashlib.sha256(style.encode("utf-8")).hexdigest()
+    attempts = []
     common_outline = None
+    setup_error = ""
     if mode == "same_outline":
-        # Outline generated once by the first configured model, then shared verbatim.
         first = models[0]
         outline_prompt = f"""Trả về JSON outline truyện tiếng Việt gồm title, logline, synopsis, characters và chapters.
 Tạo 6 chương; mỗi chương có number, title, summary, turning_point.
@@ -48,19 +92,28 @@ Premise: {premise}
 Thể loại: {genre}
 Global Style Bible: {style}
 Chỉ tạo tác phẩm nguyên bản. Chỉ trả JSON hợp lệ."""
-        raw = generate(first["provider"], first["model"], outline_prompt,
-                       api_keys.get(first["provider"], ""), max_tokens=5000)
         try:
-            common_outline = json.loads(raw)
-        except json.JSONDecodeError:
-            common_outline = json.loads(raw[raw.find("{"):raw.rfind("}") + 1])
-        if not common_outline.get("chapters"):
-            raise RuntimeError("Model tạo outline chung không hợp lệ.")
+            raw = _tracked_generate(first["provider"], first["model"], outline_prompt,
+                api_keys.get(first["provider"], ""), stage="shared_outline", attempts=attempts,
+                style_hash=style_hash, max_tokens=5000)
+            try:
+                common_outline = json.loads(raw)
+            except json.JSONDecodeError:
+                common_outline = json.loads(raw[raw.find("{"):raw.rfind("}") + 1])
+            if not isinstance(common_outline, dict) or not common_outline.get("chapters"):
+                raise RuntimeError("Model tạo outline chung không hợp lệ.")
+        except Exception as exc:
+            setup_error = str(exc)[:1000]
+
     results = []
     for item in models:
-        t0 = time.time()
+        t0 = time.perf_counter()
+        model_outline = common_outline
+        if setup_error:
+            results.append({**item, "status": "error", "content": "", "outline": None,
+                            "seconds": 0, "error": f"Không thể dùng outline chung: {setup_error}"})
+            continue
         try:
-            model_outline = common_outline
             if mode == "independent":
                 outline_prompt = f"""Tạo outline truyện tiếng Việt nguyên bản dạng JSON hợp lệ.
 Các trường: title, logline, synopsis, characters, chapters.
@@ -69,39 +122,52 @@ Premise: {premise}
 Thể loại: {genre}
 Global Style Bible: {style}
 Chỉ trả JSON, không thêm markdown."""
-                raw_outline = generate(item["provider"], item["model"], outline_prompt,
-                    api_keys.get(item["provider"], ""), max_tokens=5000)
+                raw_outline = _tracked_generate(item["provider"], item["model"], outline_prompt,
+                    api_keys.get(item["provider"], ""), stage="independent_outline",
+                    attempts=attempts, style_hash=style_hash, max_tokens=5000)
                 try:
                     model_outline = json.loads(raw_outline)
                 except json.JSONDecodeError:
                     model_outline = json.loads(raw_outline[raw_outline.find("{"):raw_outline.rfind("}") + 1])
-                if not model_outline.get("chapters"):
+                if not isinstance(model_outline, dict) or not model_outline.get("chapters"):
                     raise RuntimeError("Model không tạo được outline hợp lệ.")
-            prompt = _prompt_for_story(premise, genre, style, model_outline, chapter_number) if model_outline else _prompt_for_story(premise, genre, style)
-            text = generate(item["provider"], item["model"], prompt,
-                            api_keys.get(item["provider"], ""), max_tokens=7000)
-            results.append({**item, "status": "success", "content": text,
-                            "outline": model_outline if mode == "independent" else None,
-                            "seconds": round(time.time()-t0, 2), "error": ""})
+            prompt = (_prompt_for_story(premise, genre, style, model_outline, chapter_number)
+                      if model_outline else _prompt_for_story(premise, genre, style))
+            story_text = _tracked_generate(item["provider"], item["model"], prompt,
+                api_keys.get(item["provider"], ""), stage="chapter_writing",
+                attempts=attempts, style_hash=style_hash, max_tokens=7000)
+            results.append({**item, "status": "success", "content": story_text,
+                "outline": model_outline if mode == "independent" else None,
+                "seconds": round(time.perf_counter()-t0, 2), "error": ""})
         except Exception as exc:
             results.append({**item, "status": "error", "content": "",
-                            "seconds": round(time.time()-t0, 2), "error": str(exc)})
+                "outline": model_outline if mode == "independent" and isinstance(model_outline, dict) else None,
+                "seconds": round(time.perf_counter()-t0, 2), "error": str(exc)[:1000]})
+
     for result in results:
         if result["status"] == "success":
             result["metrics"] = score_story(result["content"], style)
+
     evaluation = ""
+    evaluator_record = None
     if evaluator and len([r for r in results if r["status"] == "success"]) >= 2:
+        successful = [r for r in results if r["status"] == "success"]
         anonymous = [{"id": f"Story {i+1}", "content": r["content"][:14000]}
-                     for i, r in enumerate([x for x in results if x["status"] == "success"])]
+                     for i, r in enumerate(successful)]
+        evaluator_prompt = compare_prompt(anonymous, style)
         try:
-            evaluation = generate(evaluator["provider"], evaluator["model"],
-                compare_prompt(anonymous, style), api_keys.get(evaluator["provider"], ""),
-                temperature=0.2, max_tokens=4500)
+            evaluation = _tracked_generate(evaluator["provider"], evaluator["model"], evaluator_prompt,
+                api_keys.get(evaluator["provider"], ""), stage="ai_judge", attempts=attempts,
+                style_hash=style_hash, temperature=0.2, max_tokens=4500)
         except Exception as exc:
             evaluation = f"AI Judge chưa chạy được: {exc}"
-    return {"mode": mode, "outline": common_outline, "results": results,
-            "evaluation": evaluation, "evaluator": evaluator,
-            "seconds": round(time.time()-started, 2)}
+        evaluator_record = {"provider": evaluator["provider"], "model": evaluator["model"]}
+
+    return {"mode": mode, "premise_hash": hashlib.sha256(premise.encode("utf-8")).hexdigest(),
+        "genre": genre, "style_hash": style_hash, "outline": common_outline,
+        "results": results, "evaluation": evaluation, "evaluator": evaluator_record,
+        "setup_error": setup_error,
+        "attempts": attempts, "seconds": round(time.perf_counter()-started, 2)}
 
 def score_story(content, style_bible=""):
     words = re.findall(r"\b[\wÀ-ỹ]+\b", content, flags=re.UNICODE)

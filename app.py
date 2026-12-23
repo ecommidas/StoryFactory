@@ -15,7 +15,7 @@ from storyfactory.core import (
     create_project, create_story, get_project, get_story, list_chapters, list_projects,
     list_stories, load_api_key, load_style, save_api_key, save_chapter,
     update_story_analysis, update_story_outline, update_story_source,
-    save_benchmark_run, list_benchmark_runs, list_generation_records,
+    save_benchmark_run, list_benchmark_runs, list_benchmark_attempts, list_generation_records,
     add_source_document, list_source_documents, get_source_document,
     update_source_document_text, delete_source_document, update_source_rights,
     save_story_blueprint, get_story_blueprint,
@@ -1080,6 +1080,22 @@ with benchmark_tab:
     if result:
         st.markdown("### Kết quả lần chạy gần nhất")
         st.caption(f"Tổng thời gian: {result['seconds']} giây · Chế độ: {result['mode']}")
+        if result.get("setup_error"):
+            st.error(f"Không thể tạo outline chung: {result['setup_error']}")
+        attempts = result.get("attempts", [])
+        if attempts:
+            st.markdown("#### Dấu vết từng lượt gọi model")
+            st.dataframe([{
+                "Giai đoạn": item.get("stage", ""),
+                "Provider": item.get("provider", ""),
+                "Model": item.get("model", ""),
+                "Trạng thái": item.get("status", ""),
+                "Thời gian (ms)": item.get("duration_ms", 0),
+                "Prompt SHA-256": item.get("prompt_hash", "")[:12],
+                "Output SHA-256": (item.get("output_hash") or "")[:12],
+                "Usage": "Chưa được provider adapter cung cấp" if item.get("usage") is None else json.dumps(item["usage"]),
+                "Cost": "Chưa được provider adapter cung cấp" if item.get("cost") is None else json.dumps(item["cost"]),
+            } for item in attempts], use_container_width=True, hide_index=True)
         if result.get("evaluation"):
             st.markdown("#### Đánh giá so sánh từ AI Judge")
             st.markdown(result["evaluation"])
@@ -1103,4 +1119,16 @@ with benchmark_tab:
                 st.error(f"{item['provider']} / {item['model']}: {item['error']}")
     with st.expander("Lịch sử benchmark đã lưu"):
         for run in list_benchmark_runs():
-            st.write(f"#{run['id']} · {run['mode']} · {run['created_at']} · {run['premise'][:100]}")
+            attempts = list_benchmark_attempts(run["id"])
+            st.markdown(f"**#{run['id']} · {run['mode']} · {run['created_at']}**")
+            st.caption(run["premise"][:200])
+            if attempts:
+                st.dataframe([{
+                    "Giai đoạn": item["stage"], "Provider": item["provider_id"],
+                    "Model": item["model_id"], "Trạng thái": item["status"],
+                    "Thời gian (ms)": item["duration_ms"],
+                    "Prompt hash": item["prompt_hash"][:12],
+                    "Output hash": item["output_hash"][:12],
+                } for item in attempts], use_container_width=True, hide_index=True)
+            else:
+                st.caption("Lượt chạy cũ chưa có dữ liệu provenance chi tiết.")

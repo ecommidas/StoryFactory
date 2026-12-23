@@ -37,5 +37,6 @@ See:
 - [Target architecture](docs/ARCHITECTURE.md)
 - [Integration plan](docs/INTEGRATION_PLAN.md)
 - [Source intake and extraction](docs/SOURCE_INTAKE.md)
+- [Benchmark provenance and telemetry](docs/BENCHMARK_PROVENANCE.md)
 
 The development branch is `feat/modular-integration-foundation`. Windows Actions builds are triggered for feature branches so integration work can be tested before merging to `main`.
