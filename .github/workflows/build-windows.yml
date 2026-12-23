@@ -3,7 +3,7 @@ name: Build Windows Portable
 
 on:
   push:
-    branches: [main, 'feat/**', 'test/**']
+    branches: [main, 'feat/**', 'fix/**', 'test/**']
   workflow_dispatch:
 
 permissions:
@@ -40,7 +40,7 @@ jobs:
             --collect-all pyarrow --collect-all watchdog --collect-all tornado `
             --collect-all yaml --collect-all PIL --collect-all keyring --collect-all win32ctypes `
             --hidden-import keyring.backends.Windows --collect-all google.genai --collect-all google.auth --collect-all openai --collect-all anthropic `
-            --hidden-import streamlit.web.cli --hidden-import storyfactory.core --hidden-import storyfactory.writer `
+            --hidden-import streamlit.web.cli --collect-submodules storyfactory `
             launcher.py
           Copy-Item app.py dist/StoryFactory/app.py
           Copy-Item config dist/StoryFactory/config -Recurse
