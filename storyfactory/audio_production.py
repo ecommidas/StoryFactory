@@ -6,7 +6,7 @@ import json
 import os
 import re
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 import requests
 
@@ -168,6 +168,130 @@ class TTSStoryClient:
         finally:
             response.close()
         return destination
+
+    def library_chunks(self, job_id):
+        safe_id = _safe_job_id(job_id)
+        data = self._request("GET", f"/api/library/{safe_id}/chunks").json()
+        if not isinstance(data, dict) or data.get("success") is False:
+            raise AudioProductionError("Không đọc được danh sách chunk từ TTS-Story.")
+        return data
+
+    def restore_library_review(self, job_id):
+        safe_id = _safe_job_id(job_id)
+        data = self._request("POST", f"/api/library/{safe_id}/restore-review", json={}).json()
+        if not isinstance(data, dict) or data.get("success") is False:
+            raise AudioProductionError(str((data or {}).get("error", "Không mở được chế độ review.")))
+        return data
+
+    def review_chunks(self, job_id):
+        safe_id = _safe_job_id(job_id)
+        data = self._request("GET", f"/api/jobs/{safe_id}/chunks").json()
+        if not isinstance(data, dict) or data.get("success") is False:
+            raise AudioProductionError(str((data or {}).get("error", "Không đọc được chunk review.")))
+        return data
+
+    def regenerate_chunk(self, job_id, chunk_id, text, *, delivery_instruction=None):
+        safe_id = _safe_job_id(job_id)
+        chunk_id = str(chunk_id or "").strip()
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,160}", chunk_id):
+            raise ValueError("Chunk ID không hợp lệ.")
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError("Nội dung chunk không được để trống.")
+        payload = {"chunk_id": chunk_id, "text": text.strip()}
+        if delivery_instruction is not None:
+            if not isinstance(delivery_instruction, str):
+                raise ValueError("Voice direction phải là văn bản.")
+            payload["delivery_instruction"] = delivery_instruction.strip()
+        data = self._request("POST", f"/api/jobs/{safe_id}/review/regen", json=payload).json()
+        if not isinstance(data, dict) or data.get("success") is not True:
+            raise AudioProductionError(str((data or {}).get("error", "Không gửi được yêu cầu tạo lại chunk.")))
+        return data
+
+    def rebuild_chapter(self, job_id, chapter_index):
+        safe_id = _safe_job_id(job_id)
+        if isinstance(chapter_index, bool) or not isinstance(chapter_index, int) or chapter_index < 0:
+            raise ValueError("Chapter index không hợp lệ.")
+        data = self._request(
+            "POST", f"/api/library/{safe_id}/rebuild/chapter",
+            json={"chapter_index": chapter_index}).json()
+        if not isinstance(data, dict) or data.get("success") is not True:
+            raise AudioProductionError(str((data or {}).get("error", "Không rebuild được chapter.")))
+        return data
+
+    def rebuild_full_story(self, job_id):
+        safe_id = _safe_job_id(job_id)
+        data = self._request("POST", f"/api/library/{safe_id}/rebuild/full-story", json={}).json()
+        if not isinstance(data, dict) or data.get("success") is not True:
+            raise AudioProductionError(str((data or {}).get("error", "Không rebuild được Full Story.")))
+        return data
+
+    def _static_audio_path(self, file_url, job_id):
+        safe_id = _safe_job_id(job_id)
+        value = str(file_url or "")
+        parsed = urlsplit(value)
+        decoded_path = unquote(parsed.path)
+        prefix = f"/static/audio/{safe_id}/"
+        if (parsed.scheme or parsed.netloc or parsed.query or parsed.fragment
+                or not decoded_path.startswith(prefix) or "\\\\" in decoded_path
+                or any(part in {".", ".."} for part in decoded_path.split("/"))):
+            raise ValueError("Đường dẫn audio TTS-Story không hợp lệ.")
+        return decoded_path
+
+    def fetch_chunk_audio(self, job_id, file_url):
+        path = self._static_audio_path(file_url, job_id)
+        response = self._request_static(path, stream=False)
+        content_type = str(response.headers.get("Content-Type", "")).lower()
+        if content_type and not content_type.startswith("audio/"):
+            response.close()
+            raise AudioProductionError("TTS-Story chunk preview không phải file audio.")
+        try:
+            content = response.content
+            if not content:
+                raise AudioProductionError("TTS-Story chunk audio rỗng.")
+            return content
+        finally:
+            response.close()
+
+    def download_static_audio(self, job_id, file_url, destination):
+        path = self._static_audio_path(file_url, job_id)
+        response = self._request_static(path, stream=True)
+        content_type = str(response.headers.get("Content-Type", "")).lower()
+        if content_type and not content_type.startswith("audio/"):
+            response.close()
+            raise AudioProductionError("TTS-Story output không phải file audio.")
+        destination = Path(destination)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        temporary = destination.with_name(destination.name + ".download-tmp")
+        try:
+            with temporary.open("wb") as handle:
+                for block in response.iter_content(chunk_size=1024 * 1024):
+                    if block:
+                        handle.write(block)
+            if temporary.stat().st_size == 0:
+                raise AudioProductionError("TTS-Story output audio rỗng.")
+            os.replace(temporary, destination)
+        except Exception:
+            temporary.unlink(missing_ok=True)
+            raise
+        finally:
+            response.close()
+        return destination
+
+    def _request_static(self, path, *, stream=False):
+        if not path.startswith("/static/audio/") or ".." in path.split("/"):
+            raise ValueError("TTS-Story asset path không hợp lệ.")
+        try:
+            response = self.session.request(
+                "GET", self.base_url + path, timeout=self.timeout,
+                allow_redirects=False, stream=stream)
+            if 300 <= response.status_code < 400:
+                raise AudioProductionError("TTS-Story asset redirect bị chặn để bảo vệ API key.")
+            response.raise_for_status()
+            return response
+        except requests.RequestException as exc:
+            raise AudioProductionError(
+                f"Không tải được audio asset từ TTS-Story ({type(exc).__name__})."
+            ) from exc
 
     def request_m4b(self, job_id):
         safe_id = _safe_job_id(job_id)

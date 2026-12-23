@@ -707,6 +707,129 @@ with audio_tab:
                     if production["error_message"]:
                         st.error(production["error_message"])
 
+                    if production["status"] == "completed" and production["job_id"]:
+                        with st.expander("Chunk Review & Repair · Nghe thử và tạo lại từng đoạn", expanded=False):
+                            st.caption("Tải metadata chunk từ TTS-Story, mở chế độ review, nghe từng đoạn và chỉ tạo lại đoạn cần sửa. Sau khi sửa, rebuild chapter/Full Story để cập nhật file audiobook.")
+                            rebuilt_full_path = meta.get("rebuilt_full_story_path", "")
+                            if rebuilt_full_path and (APP_DIR / "data" / rebuilt_full_path).is_file():
+                                rebuilt_full_file = APP_DIR / "data" / rebuilt_full_path
+                                st.audio(rebuilt_full_file.read_bytes(), format="audio/mpeg" if rebuilt_full_file.suffix.lower() == ".mp3" else f"audio/{rebuilt_full_file.suffix.lstrip('.')}")
+                                st.download_button("Tải lại Full Story đã rebuild", rebuilt_full_file.read_bytes(), file_name=rebuilt_full_file.name, key=f"tts_saved_rebuilt_full_{production['id']}")
+                            for saved_chapter_index, saved_path in (meta.get("rebuilt_chapters") or {}).items():
+                                saved_chapter_file = APP_DIR / "data" / saved_path
+                                if saved_chapter_file.is_file():
+                                    st.download_button(
+                                        f"Tải lại chapter {saved_chapter_index} đã rebuild",
+                                        saved_chapter_file.read_bytes(), file_name=saved_chapter_file.name,
+                                        key=f"tts_saved_rebuilt_chapter_{production['id']}_{saved_chapter_index}")
+                            review_key = f"tts_chunk_review_{production['id']}"
+                            review_state = st.session_state.get(review_key)
+                            if st.button("Mở / tải lại danh sách chunks", key=f"tts_open_review_{production['id']}"):
+                                try:
+                                    client.library_chunks(production["job_id"])
+                                    client.restore_library_review(production["job_id"])
+                                    review_state = client.review_chunks(production["job_id"])
+                                    st.session_state[review_key] = review_state
+                                    st.success(f"Đã tải {len(review_state.get('chunks') or [])} chunks.")
+                                    st.rerun()
+                                except Exception as exc:
+                                    st.error(f"Không mở được Chunk Review: {exc}")
+                            if review_state:
+                                chunks = review_state.get("chunks") or []
+                                if not chunks:
+                                    st.warning("TTS-Story không tìm thấy chunk audio có thể review.")
+                                else:
+                                    if st.button("Làm mới trạng thái chunks", key=f"tts_refresh_chunks_{production['id']}"):
+                                        try:
+                                            review_state = client.review_chunks(production["job_id"])
+                                            st.session_state[review_key] = review_state
+                                            st.rerun()
+                                        except Exception as exc:
+                                            st.error(f"Không cập nhật được chunks: {exc}")
+                                    chunk_labels = [
+                                        f"Ch {chunk.get('chapter_index', '?')} · #{chunk.get('order_index') if chunk.get('order_index') is not None else i} · {chunk.get('speaker') or 'default'} · {str(chunk.get('text') or '')[:72]}"
+                                        for i, chunk in enumerate(chunks)
+                                    ]
+                                    selected_chunk_label = st.selectbox(
+                                        "Chọn đoạn audio", chunk_labels,
+                                        key=f"tts_chunk_select_{production['id']}")
+                                    selected_chunk = chunks[chunk_labels.index(selected_chunk_label)]
+                                    chunk_id = str(selected_chunk.get("id") or "")
+                                    st.caption(
+                                        f"Chunk ID: {chunk_id} · Speaker: {selected_chunk.get('speaker') or 'default'} · "
+                                        f"Thời lượng: {selected_chunk.get('duration_seconds') or 'chưa rõ'} giây")
+                                    if selected_chunk.get("file_url"):
+                                        try:
+                                            chunk_audio = client.fetch_chunk_audio(production["job_id"], selected_chunk["file_url"])
+                                            chunk_path = str(selected_chunk.get("relative_file") or selected_chunk.get("file_url") or "").lower()
+                                            chunk_format = "audio/mpeg" if chunk_path.endswith(".mp3") else ("audio/ogg" if chunk_path.endswith(".ogg") else "audio/wav")
+                                            st.audio(chunk_audio, format=chunk_format)
+                                        except Exception as exc:
+                                            st.warning(f"Không nghe thử được chunk hiện tại: {exc}")
+                                    edited_chunk_text = st.text_area(
+                                        "Nội dung lời thoại của chunk",
+                                        value=str(selected_chunk.get("text") or ""),
+                                        height=130,
+                                        key=f"tts_chunk_text_{production['id']}_{chunk_id}")
+                                    edited_direction = st.text_area(
+                                        "Voice direction (không bắt buộc)",
+                                        value=str(selected_chunk.get("delivery_instruction") or selected_chunk.get("emotion") or ""),
+                                        height=70,
+                                        key=f"tts_chunk_direction_{production['id']}_{chunk_id}")
+                                    regen_tasks = review_state.get("regen_tasks") or {}
+                                    chunk_task = regen_tasks.get(chunk_id) or {}
+                                    review_meta = review_state.get("review") or {}
+                                    has_active_regen = bool(review_meta.get("has_active_regen")) or any(
+                                        str(task.get("status", "")).lower() in {"queued", "running"}
+                                        for task in regen_tasks.values() if isinstance(task, dict))
+                                    if chunk_task:
+                                        st.caption(f"Trạng thái tạo lại: {chunk_task.get('status', 'unknown')} · {chunk_task.get('error') or ''}")
+                                    if has_active_regen:
+                                        st.warning("Đang có chunk được tạo lại. Chờ hoàn tất và làm mới trạng thái trước khi rebuild để tránh ghép file cũ.")
+                                    if st.button("Tạo lại riêng chunk này", type="primary", disabled=has_active_regen, key=f"tts_regen_chunk_{production['id']}_{chunk_id}"):
+                                        try:
+                                            client.regenerate_chunk(
+                                                production["job_id"], chunk_id, edited_chunk_text,
+                                                delivery_instruction=edited_direction)
+                                            st.session_state[review_key] = client.review_chunks(production["job_id"])
+                                            st.success("Đã gửi yêu cầu tạo lại chunk. Làm mới trạng thái để theo dõi.")
+                                            st.rerun()
+                                        except Exception as exc:
+                                            st.error(f"Không tạo lại được chunk: {exc}")
+                                    chapter_index = selected_chunk.get("chapter_index")
+                                    col_rebuild_chapter, col_rebuild_full = st.columns(2)
+                                    with col_rebuild_chapter:
+                                        if chapter_index is not None and st.button(
+                                            "Rebuild chapter này", disabled=has_active_regen, key=f"tts_rebuild_chapter_{production['id']}_{chapter_index}"):
+                                            try:
+                                                result = client.rebuild_chapter(production["job_id"], int(chapter_index))
+                                                chapter_result = result.get("chapter") or {}
+                                                chapter_ext = Path(chapter_result.get("relative_path") or "chapter.mp3").suffix.lstrip(".") or "mp3"
+                                                chapter_target = APP_DIR / "data" / "audio_productions" / f"story_{audio_story_id}" / f"production_{production['id']}_chapter_{chapter_index}.{chapter_ext}"
+                                                client.download_static_audio(production["job_id"], chapter_result.get("file_url"), chapter_target)
+                                                meta.setdefault("rebuilt_chapters", {})[str(chapter_index)] = chapter_target.relative_to(APP_DIR / "data").as_posix()
+                                                update_audio_production(production["id"], metadata=meta)
+                                                st.success("Đã rebuild và tải chapter mới về Story Factory.")
+                                                st.audio(chapter_target.read_bytes(), format="audio/mpeg" if chapter_ext == "mp3" else f"audio/{chapter_ext}")
+                                                st.download_button("Tải chapter đã rebuild", chapter_target.read_bytes(), file_name=chapter_target.name, key=f"tts_download_rebuilt_chapter_{production['id']}_{chapter_index}")
+                                            except Exception as exc:
+                                                st.error(f"Rebuild chapter thất bại: {exc}")
+                                    with col_rebuild_full:
+                                        if st.button("Rebuild Full Story", disabled=has_active_regen, key=f"tts_rebuild_full_{production['id']}"):
+                                            try:
+                                                result = client.rebuild_full_story(production["job_id"])
+                                                full_result = result.get("full_story") or {}
+                                                full_ext = Path(full_result.get("relative_path") or "full_story.mp3").suffix.lstrip(".") or "mp3"
+                                                full_target = APP_DIR / "data" / "audio_productions" / f"story_{audio_story_id}" / f"production_{production['id']}_full_story.{full_ext}"
+                                                client.download_static_audio(production["job_id"], full_result.get("file_url"), full_target)
+                                                meta["rebuilt_full_story_path"] = full_target.relative_to(APP_DIR / "data").as_posix()
+                                                update_audio_production(production["id"], metadata=meta)
+                                                st.success("Đã rebuild và tải Full Story mới về Story Factory.")
+                                                st.audio(full_target.read_bytes(), format="audio/mpeg" if full_ext == "mp3" else f"audio/{full_ext}")
+                                                st.download_button("Tải Full Story đã rebuild", full_target.read_bytes(), file_name=full_target.name, key=f"tts_download_rebuilt_full_{production['id']}")
+                                            except Exception as exc:
+                                                st.error(f"Rebuild Full Story thất bại: {exc}")
+
 with style_tab:
     st.subheader("Global Style Engine")
     st.caption("SHA-256: " + style_hash)

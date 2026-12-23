@@ -22,7 +22,7 @@ Open the **Audio Production** tab:
 - Remote connections require HTTPS. Plain HTTP is allowed only for loopback addresses.
 - Click **Kiểm tra kết nối**.
 
-The adapter uses the documented TTS-Story API: `/api/system/status`, `/api/generate`, `/api/jobs/<id>/details`, `/api/download/<id>`, and `/api/download/<id>/m4b`. TTS-Story's `/api/endpoints` and API reference are authoritative for the deployed version.
+The adapter uses TTS-Story's documented API for generation, job status, library chunk metadata, restoring completed jobs to review, per-chunk regeneration, chapter/Full Story rebuild, and audio downloads. The review flow uses `/api/library/<id>/chunks`, `/api/library/<id>/restore-review`, `/api/jobs/<id>/chunks`, `/api/jobs/<id>/review/regen`, and `/api/library/<id>/rebuild/chapter` or `/rebuild/full-story`. TTS-Story's `/api/endpoints` and API reference are authoritative for the deployed version; update TTS-Story if an endpoint is unavailable.
 
 ## 3. Create an audiobook
 
