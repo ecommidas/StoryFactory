@@ -931,7 +931,7 @@ with audio_tab:
                                             key=f"tts_chunk_fx_confirm_{production['id']}_{chunk_id}")
                                         if st.button(
                                             "Apply FX vào chunk",
-                                            disabled=(not apply_fx_confirm or has_active_regen or
+                                            disabled=(not apply_fx_confirm or bulk_has_active_regen or
                                                       (abs(fx_speed - 1.0) < 0.001 and abs(fx_pitch) < 0.001)),
                                             key=f"tts_chunk_fx_apply_{production['id']}_{chunk_id}"):
                                             try:
