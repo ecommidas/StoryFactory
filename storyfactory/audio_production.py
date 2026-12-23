@@ -190,11 +190,10 @@ class TTSStoryClient:
             raise AudioProductionError(str((data or {}).get("error", "Không đọc được chunk review.")))
         return data
 
-    def regenerate_chunk(self, job_id, chunk_id, text, *, delivery_instruction=None):
+    def regenerate_chunk(self, job_id, chunk_id, text, *, delivery_instruction=None,
+                         voice=None, engine=None):
         safe_id = _safe_job_id(job_id)
-        chunk_id = str(chunk_id or "").strip()
-        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,160}", chunk_id):
-            raise ValueError("Chunk ID không hợp lệ.")
+        chunk_id = _safe_chunk_id(chunk_id)
         if not isinstance(text, str) or not text.strip():
             raise ValueError("Nội dung chunk không được để trống.")
         payload = {"chunk_id": chunk_id, "text": text.strip()}
@@ -202,10 +201,109 @@ class TTSStoryClient:
             if not isinstance(delivery_instruction, str):
                 raise ValueError("Voice direction phải là văn bản.")
             payload["delivery_instruction"] = delivery_instruction.strip()
+        if voice is not None:
+            if not isinstance(voice, dict):
+                raise ValueError("Voice assignment phải là JSON object.")
+            payload["voice"] = voice
+        if engine is not None and str(engine).strip():
+            payload["engine"] = str(engine).strip()
         data = self._request("POST", f"/api/jobs/{safe_id}/review/regen", json=payload).json()
         if not isinstance(data, dict) or data.get("success") is not True:
             raise AudioProductionError(str((data or {}).get("error", "Không gửi được yêu cầu tạo lại chunk.")))
         return data
+
+    def regenerate_speaker(self, job_id, speaker, chunks, *, voice_payload, engine=None):
+        """Queue replacement synthesis for every chunk belonging to one speaker.
+
+        Uses the upstream single-chunk endpoint sequentially so each chunk keeps
+        its own text and delivery instruction. A partial result is returned if
+        an upstream request fails; callers must not blindly retry queued chunks.
+        """
+        safe_id = _safe_job_id(job_id)
+        speaker = str(speaker or "default").strip() or "default"
+        if not isinstance(chunks, list):
+            raise ValueError("Danh sách chunks không hợp lệ.")
+        if not isinstance(voice_payload, dict) or not voice_payload:
+            raise ValueError("Voice assignment phải là JSON object không rỗng.")
+        selected = [
+            chunk for chunk in chunks
+            if isinstance(chunk, dict) and str(chunk.get("speaker") or "default").strip() == speaker
+        ]
+        if not selected:
+            raise ValueError("Speaker này không có chunk để tạo lại.")
+        queued = []
+        failed = []
+        for chunk in selected:
+            chunk_id = str(chunk.get("id") or "").strip()
+            text = str(chunk.get("text") or "").strip()
+            if not text:
+                failed.append({"chunk_id": chunk_id, "error": "Chunk không có nội dung."})
+                continue
+            try:
+                result = self.regenerate_chunk(
+                    safe_id, chunk_id, text,
+                    delivery_instruction=str(chunk.get("delivery_instruction") or chunk.get("emotion") or ""),
+                    voice=voice_payload, engine=engine)
+                queued.append({"chunk_id": chunk_id, "result": result})
+            except Exception as exc:
+                failed.append({"chunk_id": chunk_id, "error": str(exc)})
+                break
+        return {"speaker": speaker, "total": len(selected), "queued": queued, "failed": failed}
+
+    def preview_chunk_fx(self, job_id, chunk_id, *, speed=1.0, pitch=0.0):
+        safe_id = _safe_job_id(job_id)
+        chunk_id = _safe_chunk_id(chunk_id)
+        speed, pitch = _validate_fx_values(speed, pitch)
+        response = self._request(
+            "POST", f"/api/jobs/{safe_id}/review/preview-fx",
+            json={"chunk_id": chunk_id, "speed": speed, "pitch": pitch})
+        content_type = str(response.headers.get("Content-Type", "")).lower()
+        if not content_type.startswith("audio/"):
+            raise AudioProductionError("TTS-Story FX preview không trả về dữ liệu audio.")
+        content = response.content
+        if not content:
+            raise AudioProductionError("TTS-Story FX preview trả về audio rỗng.")
+        return content
+
+    def apply_chunk_fx(self, job_id, chunks_fx):
+        safe_id = _safe_job_id(job_id)
+        if not isinstance(chunks_fx, list) or not chunks_fx:
+            raise ValueError("Cần ít nhất một chunk để áp dụng FX.")
+        validated = []
+        seen = set()
+        for item in chunks_fx:
+            if not isinstance(item, dict):
+                raise ValueError("FX entry không hợp lệ.")
+            chunk_id = _safe_chunk_id(item.get("chunk_id"))
+            if chunk_id in seen:
+                raise ValueError("Chunk ID bị lặp trong yêu cầu FX.")
+            seen.add(chunk_id)
+            speed, pitch = _validate_fx_values(item.get("speed", 1.0), item.get("pitch", 0.0))
+            validated.append({"chunk_id": chunk_id, "speed": speed, "pitch": pitch})
+        data = self._request(
+            "POST", f"/api/jobs/{safe_id}/review/apply-fx",
+            json={"chunks": validated}).json()
+        if not isinstance(data, dict) or data.get("success") is not True:
+            raise AudioProductionError(str((data or {}).get("error", "Không áp dụng được FX.")))
+        return data
+
+    def apply_speaker_fx(self, job_id, speaker, chunks, *, speed=1.0, pitch=0.0):
+        speaker = str(speaker or "default").strip() or "default"
+        speed, pitch = _validate_fx_values(speed, pitch)
+        selected = [
+            chunk for chunk in (chunks or [])
+            if isinstance(chunk, dict) and str(chunk.get("speaker") or "default").strip() == speaker
+        ]
+        if not selected:
+            raise ValueError("Speaker này không có chunk để áp dụng FX.")
+        entries = [
+            {"chunk_id": _safe_chunk_id(chunk.get("id")), "speed": speed, "pitch": pitch}
+            for chunk in selected
+        ]
+        result = self.apply_chunk_fx(job_id, entries)
+        result["speaker"] = speaker
+        result["selected_chunks"] = len(entries)
+        return result
 
     def rebuild_chapter(self, job_id, chapter_index):
         safe_id = _safe_job_id(job_id)
@@ -300,6 +398,26 @@ class TTSStoryClient:
     def m4b_progress(self, job_id):
         safe_id = _safe_job_id(job_id)
         return self._request("GET", f"/api/download/{safe_id}/m4b/progress").json()
+
+
+def _safe_chunk_id(value):
+    result = str(value or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,160}", result):
+        raise ValueError("Chunk ID không hợp lệ.")
+    return result
+
+
+def _validate_fx_values(speed, pitch):
+    if isinstance(speed, bool) or not isinstance(speed, (int, float)):
+        raise ValueError("Speed phải là số từ 0.5 đến 2.0.")
+    if isinstance(pitch, bool) or not isinstance(pitch, (int, float)):
+        raise ValueError("Pitch phải là số từ -12 đến 12.")
+    speed, pitch = float(speed), float(pitch)
+    if not 0.5 <= speed <= 2.0:
+        raise ValueError("Speed phải nằm trong khoảng 0.5–2.0.")
+    if not -12.0 <= pitch <= 12.0:
+        raise ValueError("Pitch phải nằm trong khoảng -12 đến 12 semitones.")
+    return speed, pitch
 
 
 def _safe_job_id(value):
