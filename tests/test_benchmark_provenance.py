@@ -50,6 +50,7 @@ def test_benchmark_records_each_model_call_and_persists_provenance(tmp_path, mon
     assert rows[0]["prompt_hash"] == result["attempts"][0]["prompt_hash"]
     assert rows[0]["output_hash"] == result["attempts"][0]["output_hash"]
     assert rows[0]["style_hash"] == result["style_hash"]
+    assert rows[0]["usage_json"] == "null"\n    assert rows[0]["cost_json"] == "null"
 
 
 def test_benchmark_attempt_failure_is_recorded_without_output_hash(monkeypatch):
