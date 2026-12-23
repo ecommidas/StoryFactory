@@ -812,7 +812,7 @@ with audio_tab:
                                             f"Áp dụng FX cho {len(speaker_chunks)} chunk",
                                             disabled=(not bulk_fx_confirm or not speaker_chunks or
                                                       (abs(bulk_fx_speed - 1.0) < 0.001 and abs(bulk_fx_pitch) < 0.001) or
-                                                      bool((review_state.get("review") or {}).get("has_active_regen"))),
+                                                      bulk_has_active_regen),
                                             key=f"tts_bulk_fx_apply_{production['id']}_{bulk_speaker}"):
                                             try:
                                                 client.restore_library_review(production["job_id"])
