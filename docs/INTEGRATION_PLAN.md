@@ -32,7 +32,7 @@
 - [ ] Add CPU-friendly defaults and optional cloud TTS.
 - [x] Add chapter ZIP download and M4B request/progress/download controls.
 - [x] Add per-chunk preview, text/voice-direction edits, targeted regeneration, and chapter/Full Story rebuild controls.
-- [ ] Add chunk-level FX preview/editing and speaker-wide bulk regeneration.
+- [x] Add chunk-level FX preview/editing and speaker-wide bulk regeneration.
 - [x] Add deterministic audio QC for missing/empty files, WAV digital silence, and chunk-duration outliers.
 - [ ] Add decoded waveform analysis for compressed formats and real-engine end-to-end synthesis checks.
 
@@ -63,4 +63,4 @@
 - Completed in the audio chapter-export increment: chapter ZIP download plus M4B request, progress refresh and local download.
 - Completed in the chunk-review increment: completed-job review restore, chunk list/preview, targeted chunk regeneration, and chapter/Full Story rebuild.
 - Added lightweight Audio Quality Control: file presence/size checks, WAV PCM header and digital-silence checks, and chunk duration metadata outlier detection.
-- Remaining: chunk-level FX preview/editing, speaker-wide bulk regeneration, compressed-audio waveform analysis, and a full end-to-end synthesis test with a configured real TTS engine.
+- Added speaker-wide bulk regeneration using sequential per-chunk API calls, chunk-level FX preview/apply, and speaker-wide FX apply. Compressed-audio waveform analysis and a full end-to-end synthesis test with a configured real TTS engine remain.
