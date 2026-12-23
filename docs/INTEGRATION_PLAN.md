@@ -20,10 +20,10 @@
 - [ ] Persist benchmark inputs, outputs, versions, latency and cost when available.
 
 ## Phase 2 — Source intake
-- [ ] Import TXT, Markdown, DOCX, EPUB and PDF with extraction warnings.
-- [ ] Add URL metadata intake; do not bypass access controls or DRM.
+- [x] Import TXT, Markdown, DOCX, EPUB and PDF with extraction warnings.
+- [x] Add URL metadata intake; do not bypass access controls or DRM.
 - [x] Add optional local CPU / cloud audio transcription adapter and transcript review.
-- [ ] Add source provenance and rights/permission record.
+- [x] Add source provenance and rights/permission record.
 
 ## Phase 3 — Audio production
 - [x] Integrate TTS-Story through its documented HTTP API; keep upstream app code in a separate installation.
