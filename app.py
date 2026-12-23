@@ -8,6 +8,7 @@ from storyfactory.source_intake import inspect_source_file, create_url_reference
 from storyfactory.media_storage import store_audio_file, resolve_media_path, delete_media_file
 from storyfactory.transcription import FasterWhisperAdapter, OpenAIWhisperAdapter
 from storyfactory.audio_production import TTSStoryClient, format_manuscript
+from storyfactory.audio_quality import build_quality_report
 from storyfactory.secrets import get_secret, set_secret, delete_secret
 
 from storyfactory.core import (
@@ -736,6 +737,42 @@ with audio_tab:
                                     st.error(f"Không mở được Chunk Review: {exc}")
                             if review_state:
                                 chunks = review_state.get("chunks") or []
+                                with st.expander("Audio Quality Control · Kiểm tra file và chunk", expanded=False):
+                                    st.caption("Kiểm tra file thiếu/rỗng, WAV digital silence và bất thường thời lượng chunk. Với MP3/M4A/OGG, bản Portable chỉ kiểm tra file và metadata; chưa phân tích waveform.")
+                                    qc_paths = []
+                                    saved_full = meta.get("rebuilt_full_story_path")
+                                    if saved_full:
+                                        qc_paths.append(APP_DIR / "data" / saved_full)
+                                    for saved_rel in (meta.get("rebuilt_chapters") or {}).values():
+                                        qc_paths.append(APP_DIR / "data" / saved_rel)
+                                    if st.button("Chạy kiểm tra chất lượng", key=f"tts_run_qc_{production['id']}"):
+                                        report = build_quality_report(qc_paths, chunks)
+                                        st.session_state[f"tts_qc_report_{production['id']}"] = report
+                                    qc_report = st.session_state.get(f"tts_qc_report_{production['id']}")
+                                    if qc_report:
+                                        qc_status = qc_report.get("status")
+                                        if qc_status == "passed":
+                                            st.success("Không phát hiện lỗi trong các hạng mục đã kiểm tra.")
+                                        elif qc_status == "warning":
+                                            st.warning("Có cảnh báo cần xem lại.")
+                                        else:
+                                            st.error("Phát hiện lỗi audio cần xử lý.")
+                                        qc_chunks = qc_report.get("chunks") or {}
+                                        st.caption(
+                                            f"File đã kiểm tra: {qc_report.get('file_count', 0)} · "
+                                            f"Chunk: {qc_chunks.get('chunk_count', 0)} · "
+                                            f"Chunk có duration: {qc_chunks.get('timed_chunk_count', 0)} · "
+                                            f"Median: {qc_chunks.get('median_duration_seconds') or 'N/A'} giây"
+                                        )
+                                        for qc_issue in qc_report.get("issues") or []:
+                                            st.write(f"- [{qc_issue.get('severity', '').upper()}] {qc_issue.get('message', '')}")
+                                        for qc_file in qc_report.get("files") or []:
+                                            st.caption(
+                                                f"{Path(qc_file.get('path', '')).name}: "
+                                                f"{qc_file.get('size_bytes', 0)} bytes · "
+                                                f"{qc_file.get('duration_seconds') or 'duration N/A'} giây · "
+                                                f"{qc_file.get('status', 'unknown')}"
+                                            )
                                 if not chunks:
                                     st.warning("TTS-Story không tìm thấy chunk audio có thể review.")
                                 else:
