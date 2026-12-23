@@ -73,8 +73,18 @@ def connect():
         UNIQUE(project_id, sha256))""")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_source_documents_project ON source_documents(project_id, id DESC)")
     source_columns = {row[1] for row in conn.execute("PRAGMA table_info(source_documents)")}
-    if "media_path" not in source_columns:
-        conn.execute("ALTER TABLE source_documents ADD COLUMN media_path TEXT NOT NULL DEFAULT ''")
+    source_migrations = {
+        "media_path": "TEXT NOT NULL DEFAULT ''",
+        "source_origin": "TEXT NOT NULL DEFAULT 'unknown'",
+        "author_name": "TEXT NOT NULL DEFAULT ''",
+        "rights_status": "TEXT NOT NULL DEFAULT 'unknown'",
+        "rights_notes": "TEXT NOT NULL DEFAULT ''",
+        "rights_confirmed": "INTEGER NOT NULL DEFAULT 0",
+        "rights_confirmed_at": "TEXT NOT NULL DEFAULT ''",
+    }
+    for column, declaration in source_migrations.items():
+        if column not in source_columns:
+            conn.execute(f"ALTER TABLE source_documents ADD COLUMN {column} {declaration}")
 
     conn.execute("""CREATE TABLE IF NOT EXISTS transcription_records (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -123,7 +133,7 @@ def connect():
         FOREIGN KEY(story_id) REFERENCES stories(id)
     )""")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_audio_productions_story ON audio_productions(story_id, id DESC)")
-    conn.execute("PRAGMA user_version = 6")
+    conn.execute("PRAGMA user_version = 7")
     conn.commit()
     return conn
 
@@ -347,6 +357,33 @@ def delete_source_document(source_id):
         conn.execute("DELETE FROM transcription_records WHERE source_document_id=?", (int(source_id),))
         cur = conn.execute("DELETE FROM source_documents WHERE id=?", (int(source_id),))
         return cur.rowcount > 0
+
+SOURCE_RIGHTS_STATUSES = {"unknown", "owned", "licensed", "public_domain", "permission_pending", "prohibited"}
+SOURCE_ORIGINS = {"unknown", "original", "user_upload", "website", "book", "audiobook", "video", "other"}
+
+
+def update_source_rights(source_id, *, source_origin="unknown", author_name="",
+                         rights_status="unknown", rights_notes="", rights_confirmed=False):
+    """Persist source provenance and an explicit user rights/permission attestation."""
+    origin = str(source_origin or "unknown").strip().lower()
+    status = str(rights_status or "unknown").strip().lower()
+    if origin not in SOURCE_ORIGINS:
+        raise ValueError("Nguồn gốc tài liệu không hợp lệ.")
+    if status not in SOURCE_RIGHTS_STATUSES:
+        raise ValueError("Trạng thái quyền sử dụng không hợp lệ.")
+    confirmed = bool(rights_confirmed)
+    if confirmed and status not in {"owned", "licensed", "public_domain"}:
+        raise ValueError("Chỉ xác nhận quyền khi nguồn thuộc sở hữu, được cấp phép hoặc đã xác minh thuộc phạm vi công cộng.")
+    now = datetime.now(timezone.utc).isoformat() if confirmed else ""
+    with connect() as conn:
+        cur = conn.execute("""UPDATE source_documents SET source_origin=?, author_name=?,
+            rights_status=?, rights_notes=?, rights_confirmed=?, rights_confirmed_at=?, updated_at=?
+            WHERE id=?""",
+            (origin, str(author_name or "").strip()[:255], status,
+             str(rights_notes or "").strip()[:2000], int(confirmed), now,
+             datetime.now(timezone.utc).isoformat(), int(source_id)))
+        return cur.rowcount > 0
+
 
 
 

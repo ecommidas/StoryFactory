@@ -17,7 +17,7 @@ from storyfactory.core import (
     update_story_analysis, update_story_outline, update_story_source,
     save_benchmark_run, list_benchmark_runs, list_generation_records,
     add_source_document, list_source_documents, get_source_document,
-    update_source_document_text, delete_source_document,
+    update_source_document_text, delete_source_document, update_source_rights,
     save_story_blueprint, get_story_blueprint,
     create_transcription_record, finish_transcription_record, fail_transcription_record,
     list_transcription_records,
@@ -254,6 +254,30 @@ with source_tab:
             source_id = source_docs[source_options.index(chosen_source)]["id"]
             source_doc = get_source_document(source_id)
             st.caption(f"SHA-256: {source_doc['sha256']}")
+            st.markdown("#### Provenance & quyền sử dụng nguồn")
+            origin_options = ["unknown", "original", "user_upload", "website", "book", "audiobook", "video", "other"]
+            rights_options = ["unknown", "owned", "licensed", "public_domain", "permission_pending", "prohibited"]
+            origin_labels = {"unknown": "Chưa rõ", "original": "Tác phẩm do tôi tạo", "user_upload": "File do tôi tải lên", "website": "Website", "book": "Sách", "audiobook": "Sách nói", "video": "Video", "other": "Khác"}
+            rights_labels = {"unknown": "Chưa xác minh", "owned": "Tôi sở hữu quyền", "licensed": "Được cấp phép", "public_domain": "Đã xác minh public domain", "permission_pending": "Đang xin phép", "prohibited": "Không được phép sử dụng"}
+            with st.form(f"source_rights_form_{source_id}"):
+                origin_value = st.selectbox("Nguồn gốc", origin_options, index=origin_options.index(source_doc.get("source_origin") or "unknown"), format_func=lambda x: origin_labels[x])
+                author_value = st.text_input("Tác giả / chủ sở hữu (nếu biết)", value=source_doc.get("author_name") or "")
+                rights_value = st.selectbox("Quyền sử dụng", rights_options, index=rights_options.index(source_doc.get("rights_status") or "unknown"), format_func=lambda x: rights_labels[x])
+                rights_notes_value = st.text_area("Bằng chứng / ghi chú quyền sử dụng", value=source_doc.get("rights_notes") or "", max_chars=2000, height=80)
+                rights_confirm_value = st.checkbox("Tôi xác nhận đã kiểm tra và có quyền sử dụng nguồn này cho mục đích chuyển thể.", value=bool(source_doc.get("rights_confirmed")))
+                rights_saved = st.form_submit_button("Lưu provenance & quyền sử dụng")
+            if rights_saved:
+                try:
+                    update_source_rights(source_id, source_origin=origin_value, author_name=author_value, rights_status=rights_value, rights_notes=rights_notes_value, rights_confirmed=rights_confirm_value)
+                    st.success("Đã lưu thông tin nguồn và xác nhận quyền sử dụng.")
+                    st.rerun()
+                except Exception as exc:
+                    st.error(f"Không lưu được thông tin quyền: {exc}")
+            if source_doc.get("rights_confirmed"):
+                st.caption(f"Đã xác nhận lúc: {source_doc.get('rights_confirmed_at') or 'không rõ'}")
+            else:
+                st.warning("Nguồn chưa được xác nhận quyền sử dụng. URL công khai hoặc file tải lên không tự động đồng nghĩa với quyền chuyển thể.")
+            source_rights_ok = bool(source_doc.get("rights_confirmed")) and source_doc.get("rights_status") in {"owned", "licensed", "public_domain"}
             if source_doc["source_url"]:
                 st.markdown(f"**URL:** {source_doc['source_url']}")
             if source_doc["kind"] == "audio":
@@ -320,10 +344,12 @@ with source_tab:
                                         st.success("Đã lưu transcript vào thư viện nguồn.")
                                         st.rerun()
                                 with right:
-                                    if st.button("Đưa transcript vào bản thảo", type="primary", key=f"attach_transcript_{item['id']}"):
+                                    if st.button("Đưa transcript vào bản thảo", type="primary", disabled=(story["mode"] == "adaptation" and not source_rights_ok), key=f"attach_transcript_{item['id']}"):
                                         update_story_source(story_id, transcript_edit)
                                         st.success("Đã đưa transcript vào bản thảo.")
                                         st.rerun()
+                                if story["mode"] == "adaptation" and not source_rights_ok:
+                                    st.caption("Chế độ chuyển thể đang khóa thao tác đưa transcript vào bản thảo cho đến khi xác nhận quyền hợp lệ.")
                                 st.caption(f"Ngôn ngữ: {item['language'] or 'không rõ'} · Thời lượng: {item['duration_seconds']:.1f}s · Xử lý: {item['processing_ms']} ms")
                             else:
                                 st.error(item["error_message"] or "Transcription chưa hoàn tất.")
@@ -339,10 +365,12 @@ with source_tab:
                         st.success("Đã cập nhật nội dung nguồn.")
                         st.rerun()
                 with right:
-                    if st.button("Đưa nội dung vào bản thảo", type="primary", key=f"attach_source_{source_id}"):
+                    if st.button("Đưa nội dung vào bản thảo", type="primary", disabled=(story["mode"] == "adaptation" and not source_rights_ok), key=f"attach_source_{source_id}"):
                         update_story_source(story_id, edited_source)
                         st.success("Đã đưa nội dung nguồn vào bản thảo đang chọn.")
                         st.rerun()
+                if story["mode"] == "adaptation" and not source_rights_ok:
+                    st.caption("Chế độ chuyển thể đang khóa thao tác đưa nguồn vào bản thảo cho đến khi xác nhận quyền hợp lệ.")
             elif source_doc["kind"] == "video":
                 st.info("Phiên bản này chỉ nhận diện phần mở rộng video, chưa lưu file gốc hoặc trích xuất audio. Hãy dùng file audio riêng (MP3/WAV/M4A...) để transcription.")
             else:
