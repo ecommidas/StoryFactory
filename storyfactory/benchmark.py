@@ -165,7 +165,8 @@ Chỉ trả JSON, không thêm markdown."""
 
     return {"mode": mode, "premise_hash": hashlib.sha256(premise.encode("utf-8")).hexdigest(),
         "genre": genre, "style_hash": style_hash, "outline": common_outline,
-        "results": results, "evaluation": evaluation, "evaluator": evaluator_record,\n        "setup_error": setup_error,
+        "results": results, "evaluation": evaluation, "evaluator": evaluator_record,
+        "setup_error": setup_error,
         "attempts": attempts, "seconds": round(time.perf_counter()-started, 2)}
 
 def score_story(content, style_bible=""):
