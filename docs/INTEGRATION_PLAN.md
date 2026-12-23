@@ -17,7 +17,7 @@
 - [ ] Normalize both engines to a shared job request/result schema.
 - [x] Add provider/model routing for writing tasks and immutable project style snapshots.
 - [ ] Persist model/provider/version, prompt and style hashes on every generated artifact.
-- [ ] Persist benchmark inputs, outputs, versions, latency and cost when available.
+- [x] Persist benchmark inputs, outputs, model identifiers, prompt/style/output hashes, latency, and provider-reported token usage; monetary cost remains unavailable when providers do not report it.
 
 ## Phase 2 — Source intake
 - [x] Import TXT, Markdown, DOCX, EPUB and PDF with extraction warnings.
@@ -50,3 +50,11 @@
 - Generated audio is stored under `data/audio_productions/` and included in validated backups.
 - Compressed waveform analysis requires separately installed FFmpeg; absence of FFmpeg does not break normal Portable operation.
 - The live E2E test submits one short job only when explicitly enabled. Standard CI uses mocked adapter tests and does not contact external services.
+
+
+## Benchmark provenance notes
+
+- Each benchmark provider request is persisted as a child record with stage, provider/model identifier, prompt/output/style hashes, status, elapsed time, and bounded error details.
+- Token usage is normalized from Gemini, Anthropic, and OpenAI-compatible response metadata when present. No monetary cost is fabricated; unsupported provider billing data remains unavailable.
+- Existing benchmark result JSON and prior history remain backward-compatible.
+- See `docs/BENCHMARK_PROVENANCE.md` for field definitions and privacy limitations.
