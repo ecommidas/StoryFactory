@@ -146,8 +146,8 @@ def connect():
         status TEXT NOT NULL,
         duration_ms INTEGER NOT NULL DEFAULT 0,
         error_message TEXT NOT NULL DEFAULT '',
-        usage_json TEXT NOT NULL DEFAULT '{}',
-        cost_json TEXT NOT NULL DEFAULT '{}',
+        usage_json TEXT NOT NULL DEFAULT 'null',
+        cost_json TEXT NOT NULL DEFAULT 'null',
         created_at TEXT NOT NULL,
         FOREIGN KEY(benchmark_run_id) REFERENCES benchmark_runs(id) ON DELETE CASCADE
     )""")
@@ -331,8 +331,8 @@ def save_benchmark_run(mode, premise, result_json):
             prompt_hash = str(item.get("prompt_hash", ""))
             if not provider or not model or len(prompt_hash) != 64:
                 continue
-            usage = item.get("usage") if isinstance(item.get("usage"), dict) else {}
-            cost = item.get("cost") if isinstance(item.get("cost"), dict) else {}
+            usage = item.get("usage")
+            cost = item.get("cost")
             conn.execute("""INSERT INTO benchmark_attempts
                 (benchmark_run_id,stage,provider_id,model_id,model_version,prompt_hash,
                  output_hash,style_hash,status,duration_ms,error_message,usage_json,cost_json,created_at)
