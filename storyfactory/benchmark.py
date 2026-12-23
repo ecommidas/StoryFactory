@@ -83,6 +83,7 @@ def run_benchmark(models, mode, premise, genre, style, api_keys, chapter_number=
     style_hash = hashlib.sha256(style.encode("utf-8")).hexdigest()
     attempts = []
     common_outline = None
+    setup_error = ""
     if mode == "same_outline":
         first = models[0]
         outline_prompt = f"""Trả về JSON outline truyện tiếng Việt gồm title, logline, synopsis, characters và chapters.
@@ -91,20 +92,27 @@ Premise: {premise}
 Thể loại: {genre}
 Global Style Bible: {style}
 Chỉ tạo tác phẩm nguyên bản. Chỉ trả JSON hợp lệ."""
-        raw = _tracked_generate(first["provider"], first["model"], outline_prompt,
-            api_keys.get(first["provider"], ""), stage="shared_outline", attempts=attempts,
-            style_hash=style_hash, max_tokens=5000)
         try:
-            common_outline = json.loads(raw)
-        except json.JSONDecodeError:
-            common_outline = json.loads(raw[raw.find("{"):raw.rfind("}") + 1])
-        if not isinstance(common_outline, dict) or not common_outline.get("chapters"):
-            raise RuntimeError("Model tạo outline chung không hợp lệ.")
+            raw = _tracked_generate(first["provider"], first["model"], outline_prompt,
+                api_keys.get(first["provider"], ""), stage="shared_outline", attempts=attempts,
+                style_hash=style_hash, max_tokens=5000)
+            try:
+                common_outline = json.loads(raw)
+            except json.JSONDecodeError:
+                common_outline = json.loads(raw[raw.find("{"):raw.rfind("}") + 1])
+            if not isinstance(common_outline, dict) or not common_outline.get("chapters"):
+                raise RuntimeError("Model tạo outline chung không hợp lệ.")
+        except Exception as exc:
+            setup_error = str(exc)[:1000]
 
     results = []
     for item in models:
         t0 = time.perf_counter()
         model_outline = common_outline
+        if setup_error:
+            results.append({**item, "status": "error", "content": "", "outline": None,
+                            "seconds": 0, "error": f"Không thể dùng outline chung: {setup_error}"})
+            continue
         try:
             if mode == "independent":
                 outline_prompt = f"""Tạo outline truyện tiếng Việt nguyên bản dạng JSON hợp lệ.
@@ -157,7 +165,7 @@ Chỉ trả JSON, không thêm markdown."""
 
     return {"mode": mode, "premise_hash": hashlib.sha256(premise.encode("utf-8")).hexdigest(),
         "genre": genre, "style_hash": style_hash, "outline": common_outline,
-        "results": results, "evaluation": evaluation, "evaluator": evaluator_record,
+        "results": results, "evaluation": evaluation, "evaluator": evaluator_record,\n        "setup_error": setup_error,
         "attempts": attempts, "seconds": round(time.perf_counter()-started, 2)}
 
 def score_story(content, style_bible=""):
