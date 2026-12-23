@@ -92,8 +92,8 @@ def _inspect_wav(path, result):
 
 
 def _inspect_compressed(path, result, *, ffprobe_path=None, ffmpeg_path=None, timeout=120):
-    probe = ffprobe_path or shutil.which("ffprobe")
-    decoder = ffmpeg_path or shutil.which("ffmpeg")
+    probe = (shutil.which("ffprobe") if ffprobe_path is None else (ffprobe_path or None))
+    decoder = (shutil.which("ffmpeg") if ffmpeg_path is None else (ffmpeg_path or None))
     if not probe:
         result["checks"].append("container_file_present")
         result["note"] = "Chỉ kiểm tra file/dung lượng. Cài FFmpeg (ffprobe + ffmpeg) để phân tích metadata và waveform cho MP3/M4A/OGG."
