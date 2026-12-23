@@ -139,5 +139,11 @@ def generate(provider_id, model, prompt, api_key="", temperature=0.8, max_tokens
     if not result:
         raise RuntimeError(f"{cfg['label']} không trả về nội dung.")
     if return_metadata:
-        return result, {"usage": _read_usage(response, kind), "cost": None}
+        return result, {
+            "usage": _read_usage(response, kind),
+            "cost": None,
+            "model_version": (getattr(response, "model", None)
+                              or getattr(response, "model_version", None)
+                              or model),
+        }
     return result

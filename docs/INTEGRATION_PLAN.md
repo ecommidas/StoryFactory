@@ -16,7 +16,7 @@
 - [ ] Confirm StoryCraft license with maintainer; integrate as isolated optional engine.
 - [ ] Normalize both engines to a shared job request/result schema.
 - [x] Add provider/model routing for writing tasks and immutable project style snapshots.
-- [ ] Persist model/provider/version, prompt and style hashes on every generated artifact.
+- [x] Persist model/provider/version, prompt/style/output hashes, duration, status and provider-reported token usage for story-generation calls.
 - [x] Persist benchmark inputs, outputs, model identifiers, prompt/style/output hashes, latency, and provider-reported token usage; monetary cost remains unavailable when providers do not report it.
 
 ## Phase 2 — Source intake

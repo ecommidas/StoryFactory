@@ -57,6 +57,15 @@ def connect():
         FOREIGN KEY(project_id) REFERENCES projects(id),
         FOREIGN KEY(story_id) REFERENCES stories(id))""")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_generation_records_story ON generation_records(story_id, id DESC)")
+    generation_columns = {row[1] for row in conn.execute("PRAGMA table_info(generation_records)")}
+    generation_migrations = {
+        "output_hash": "TEXT NOT NULL DEFAULT ''",
+        "usage_json": "TEXT NOT NULL DEFAULT 'null'",
+        "cost_json": "TEXT NOT NULL DEFAULT 'null'",
+    }
+    for column, declaration in generation_migrations.items():
+        if column not in generation_columns:
+            conn.execute(f"ALTER TABLE generation_records ADD COLUMN {column} {declaration}")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_generation_records_created ON generation_records(created_at DESC)")
     conn.execute("""CREATE TABLE IF NOT EXISTS source_documents (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -152,7 +161,7 @@ def connect():
         FOREIGN KEY(benchmark_run_id) REFERENCES benchmark_runs(id) ON DELETE CASCADE
     )""")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_benchmark_attempts_run ON benchmark_attempts(benchmark_run_id, id)")
-    conn.execute("PRAGMA user_version = 8")
+    conn.execute("PRAGMA user_version = 9")
     conn.commit()
     return conn
 
@@ -267,20 +276,25 @@ def load_api_key():
 
 def record_generation(*, task_type, provider_id, model_id, prompt_hash, status,
                       duration_ms=0, project_id=None, story_id=None, chapter_number=None,
-                      style_hash=None, model_version=None, error_message="", metadata=None):
-    """Persist safe generation telemetry; never store prompts or credentials."""
+                      style_hash=None, model_version=None, output_hash="", usage=None, cost=None,
+                      error_message="", metadata=None):
+    """Persist safe generation telemetry; never store prompts, outputs, or credentials."""
     safe_error = str(error_message or "")[:1000]
     safe_metadata = metadata if isinstance(metadata, dict) else {}
+    usage_payload = usage if isinstance(usage, dict) else None
+    cost_payload = cost if isinstance(cost, dict) else None
     with connect() as conn:
         cur = conn.execute("""INSERT INTO generation_records
             (project_id,story_id,chapter_number,task_type,provider_id,model_id,model_version,
-             prompt_hash,style_hash,status,duration_ms,error_message,metadata_json,created_at)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+             prompt_hash,output_hash,style_hash,status,duration_ms,error_message,
+             metadata_json,usage_json,cost_json,created_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (project_id, story_id, chapter_number, str(task_type), str(provider_id), str(model_id),
-             model_version, str(prompt_hash), style_hash, str(status), max(0, int(duration_ms)),
-             safe_error, json.dumps(safe_metadata, ensure_ascii=False), datetime.now(timezone.utc).isoformat()))
+             model_version, str(prompt_hash), str(output_hash or ""), style_hash, str(status),
+             max(0, int(duration_ms)), safe_error, json.dumps(safe_metadata, ensure_ascii=False),
+             json.dumps(usage_payload, ensure_ascii=False), json.dumps(cost_payload, ensure_ascii=False),
+             datetime.now(timezone.utc).isoformat()))
         return int(cur.lastrowid)
-
 
 def list_generation_records(story_id=None, limit=100):
     with connect() as conn:

@@ -517,7 +517,10 @@ with manuscript_tab:
                     st.dataframe([{"Thời điểm": r["created_at"], "Tác vụ": r["task_type"],
                         "Provider": r["provider_id"], "Model": r["model_id"],
                         "Trạng thái": r["status"], "Thời gian (ms)": r["duration_ms"],
-                        "Prompt SHA-256": r["prompt_hash"][:12], "Style SHA-256": (r["style_hash"] or "")[:12],
+                        "Prompt SHA-256": r["prompt_hash"][:12], "Output SHA-256": (r.get("output_hash") or "")[:12],
+                        "Style SHA-256": (r["style_hash"] or "")[:12],
+                        "Token usage": r.get("usage_json", "null"), "Cost": r.get("cost_json", "null"),
+                        "Model version": r.get("model_version") or r["model_id"],
                         "Lỗi": r["error_message"]} for r in history], use_container_width=True, hide_index=True)
                 else:
                     st.caption("Chưa có lượt gọi AI được ghi nhận cho bản thảo này.")
