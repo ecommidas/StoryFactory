@@ -72,7 +72,38 @@ def save_keys(keys):
         KEYS_PATH.unlink()
 
 
-def generate(provider_id, model, prompt, api_key="", temperature=0.8, max_tokens=6000):
+def _read_usage(response, kind):
+    usage = getattr(response, "usage", None)
+    if kind == "gemini":
+        usage = getattr(response, "usage_metadata", None)
+        if usage is None:
+            return None
+        values = {
+            "input_tokens": getattr(usage, "prompt_token_count", None),
+            "output_tokens": getattr(usage, "candidates_token_count", None),
+            "total_tokens": getattr(usage, "total_token_count", None),
+        }
+    elif kind == "anthropic":
+        if usage is None:
+            return None
+        values = {
+            "input_tokens": getattr(usage, "input_tokens", None),
+            "output_tokens": getattr(usage, "output_tokens", None),
+        }
+    else:
+        if usage is None:
+            return None
+        values = {
+            "input_tokens": getattr(usage, "prompt_tokens", None),
+            "output_tokens": getattr(usage, "completion_tokens", None),
+            "total_tokens": getattr(usage, "total_tokens", None),
+        }
+    values = {key: int(value) for key, value in values.items() if value is not None}
+    return values or None
+
+
+def generate(provider_id, model, prompt, api_key="", temperature=0.8, max_tokens=6000,
+             return_metadata=False):
     if provider_id not in PROVIDERS:
         raise ValueError(f"Provider chưa được hỗ trợ: {provider_id}")
     cfg = PROVIDERS[provider_id]
@@ -107,4 +138,6 @@ def generate(provider_id, model, prompt, api_key="", temperature=0.8, max_tokens
         result = (response.choices[0].message.content or "").strip()
     if not result:
         raise RuntimeError(f"{cfg['label']} không trả về nội dung.")
+    if return_metadata:
+        return result, {"usage": _read_usage(response, kind), "cost": None}
     return result
