@@ -67,3 +67,16 @@ def test_benchmark_attempt_failure_is_recorded_without_output_hash(monkeypatch):
     assert attempts[0]["output_hash"] == ""
     assert attempts[0]["error"] == "provider unavailable"
     assert "private prompt" not in str(attempts[0])
+
+
+def test_provider_usage_is_preserved_in_benchmark_attempt(monkeypatch):
+    def fake_generate(provider, model, prompt, api_key="", **kwargs):
+        return "story", {"usage": {"input_tokens": 120, "output_tokens": 80}, "cost": None}
+
+    monkeypatch.setattr(benchmark, "generate", fake_generate)
+    attempts = []
+    output = benchmark._tracked_generate("openrouter", "model-x", "prompt", "",
+        stage="chapter_writing", attempts=attempts, style_hash="style-hash")
+    assert output == "story"
+    assert attempts[0]["usage"] == {"input_tokens": 120, "output_tokens": 80}
+    assert attempts[0]["cost"] is None
