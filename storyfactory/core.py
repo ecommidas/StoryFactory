@@ -66,6 +66,26 @@ def connect():
     for column, declaration in generation_migrations.items():
         if column not in generation_columns:
             conn.execute(f"ALTER TABLE generation_records ADD COLUMN {column} {declaration}")
+    project_columns = {row[1] for row in conn.execute("PRAGMA table_info(projects)")}
+    project_model_migrations = {
+        "ai_provider_id": "TEXT NOT NULL DEFAULT ''",
+        "ai_model_id": "TEXT NOT NULL DEFAULT ''",
+        "ai_model_locked_at": "TEXT NOT NULL DEFAULT ''",
+    }
+    for column, declaration in project_model_migrations.items():
+        if column not in project_columns:
+            conn.execute(f"ALTER TABLE projects ADD COLUMN {column} {declaration}")
+    conn.execute("""CREATE TABLE IF NOT EXISTS project_model_history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL,
+        previous_provider_id TEXT NOT NULL DEFAULT '',
+        previous_model_id TEXT NOT NULL DEFAULT '',
+        provider_id TEXT NOT NULL,
+        model_id TEXT NOT NULL,
+        changed_at TEXT NOT NULL,
+        FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
+    )""")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_project_model_history_project ON project_model_history(project_id, id DESC)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_generation_records_created ON generation_records(created_at DESC)")
     conn.execute("""CREATE TABLE IF NOT EXISTS source_documents (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -161,7 +181,7 @@ def connect():
         FOREIGN KEY(benchmark_run_id) REFERENCES benchmark_runs(id) ON DELETE CASCADE
     )""")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_benchmark_attempts_run ON benchmark_attempts(benchmark_run_id, id)")
-    conn.execute("PRAGMA user_version = 9")
+    conn.execute("PRAGMA user_version = 10")
     conn.commit()
     return conn
 
@@ -171,13 +191,64 @@ def load_style():
     return text, hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def create_project(name, genre, premise):
+def create_project(name, genre, premise, provider_id=None, model_id=None):
     style, digest = load_style()
+    provider_id = str(provider_id or "").strip()
+    model_id = str(model_id or "").strip()
+    if bool(provider_id) != bool(model_id):
+        raise ValueError("Cần cung cấp đồng thời provider và model để khóa cấu hình dự án.")
+    now = datetime.now(timezone.utc).isoformat()
     with connect() as conn:
         cur = conn.execute(
-            "INSERT INTO projects (name,genre,premise,created_at,style_version,style_hash,style_snapshot) VALUES (?,?,?,?,?,?,?)",
-            (name.strip(), genre, premise.strip(), datetime.now(timezone.utc).isoformat(), "1.0", digest, style))
-        return int(cur.lastrowid)
+            """INSERT INTO projects
+            (name,genre,premise,created_at,style_version,style_hash,style_snapshot,
+             ai_provider_id,ai_model_id,ai_model_locked_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?)""",
+            (name.strip(), genre, premise.strip(), now, "1.0", digest, style,
+             provider_id, model_id, now if provider_id else ""))
+        project_id = int(cur.lastrowid)
+        if provider_id:
+            conn.execute("""INSERT INTO project_model_history
+                (project_id,previous_provider_id,previous_model_id,provider_id,model_id,changed_at)
+                VALUES (?,?,?,?,?,?)""",
+                (project_id, "", "", provider_id, model_id, now))
+        return project_id
+
+
+def set_project_ai_model(project_id, provider_id, model_id, allow_change=False):
+    """Lock or explicitly change the provider/model used by all AI writing tasks in a project."""
+    provider_id = str(provider_id or "").strip()
+    model_id = str(model_id or "").strip()
+    if not provider_id or not model_id:
+        raise ValueError("Provider và model không được để trống.")
+    now = datetime.now(timezone.utc).isoformat()
+    with connect() as conn:
+        row = conn.execute("SELECT ai_provider_id,ai_model_id FROM projects WHERE id=?",
+                           (int(project_id),)).fetchone()
+        if not row:
+            raise ValueError("Không tìm thấy dự án.")
+        previous_provider = row["ai_provider_id"] or ""
+        previous_model = row["ai_model_id"] or ""
+        if previous_provider == provider_id and previous_model == model_id:
+            current = conn.execute("SELECT * FROM projects WHERE id=?", (int(project_id),)).fetchone()
+            return dict(current)
+        if previous_provider and not allow_change:
+            raise ValueError("Dự án đã khóa model. Cần xác nhận rõ ràng trước khi thay đổi.")
+        conn.execute("""UPDATE projects
+            SET ai_provider_id=?,ai_model_id=?,ai_model_locked_at=? WHERE id=?""",
+            (provider_id, model_id, now, int(project_id)))
+        conn.execute("""INSERT INTO project_model_history
+            (project_id,previous_provider_id,previous_model_id,provider_id,model_id,changed_at)
+            VALUES (?,?,?,?,?,?)""",
+            (int(project_id), previous_provider, previous_model, provider_id, model_id, now))
+    return get_project(project_id)
+
+
+def list_project_model_history(project_id):
+    with connect() as conn:
+        return [dict(row) for row in conn.execute(
+            "SELECT * FROM project_model_history WHERE project_id=? ORDER BY id DESC",
+            (int(project_id),))]
 
 
 def list_projects():
