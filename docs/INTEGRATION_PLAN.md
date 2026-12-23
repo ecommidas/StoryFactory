@@ -26,15 +26,16 @@
 - [ ] Add source provenance and rights/permission record.
 
 ## Phase 3 — Audio production
-- [x] Integrate TTS-Story through its documented HTTP API; keep upstream app code in a separate installation (Apache-2.0).
-- [x] Keep TTS engines/model weights outside the base EXE; connect to separately installed TTS-Story.
-- [x] Add multi-speaker voice assignment, chapter splitting, job tracking, full audio download and M4B request controls.
+- [x] Integrate TTS-Story through its documented HTTP API; keep upstream app code in a separate installation.
+- [x] Keep TTS engines/model weights outside the base EXE.
+- [x] Add multi-speaker voice assignment, chapter splitting, job tracking, full audio download and M4B controls.
 - [ ] Add CPU-friendly defaults and optional cloud TTS.
 - [x] Add chapter ZIP download and M4B request/progress/download controls.
-- [x] Add per-chunk preview, text/voice-direction edits, targeted regeneration, and chapter/Full Story rebuild controls.
+- [x] Add per-chunk preview, targeted regeneration, chapter/Full Story rebuild.
 - [x] Add chunk-level FX preview/editing and speaker-wide bulk regeneration.
-- [x] Add deterministic audio QC for missing/empty files, WAV digital silence, and chunk-duration outliers.
-- [ ] Add decoded waveform analysis for compressed formats and real-engine end-to-end synthesis checks.
+- [x] Add deterministic audio QC for missing/empty files, WAV silence and chunk-duration outliers.
+- [x] Add optional FFmpeg-based compressed-audio metadata and waveform QC.
+- [x] Add an opt-in real-engine E2E test harness; actual synthesis validation remains environment-dependent.
 
 ## Phase 4 — Release
 - [ ] Windows 10/11 clean-machine test.
@@ -42,25 +43,10 @@
 - [ ] GitHub Actions build, smoke test, artifact upload and tagged release.
 - [ ] Verify third-party code/model licenses and attribution notices.
 
+## Audio production implementation notes
 
-## Transcription Engine implementation notes
-
-- Audio originals are stored content-addressed under `data/sources/<project_id>/` and included in validated backups.
-- Local Faster-Whisper runs in an isolated optional virtual environment; it is not bundled into the portable EXE.
-- OpenAI Whisper API is an opt-in cloud path; the UI discloses upload and enforces the 25 MB API limit.
-- Transcript edits are saved to the source library and can be attached to the manuscript. Video audio extraction remains future work.
-- Setup guide: `docs/TRANSCRIPTION_ENGINE.md`.
-
-
-## Audio Production implementation notes
-
-- Story Factory submits and tracks TTS-Story jobs through its documented local HTTP API; the upstream application is not vendored or embedded.
-- The TTS-Story network API key is stored through the OS credential manager; remote non-loopback HTTP is rejected in favor of HTTPS.
-- Manuscript chapters are converted to plain chapter headings. Multi-speaker tags and voice assignments remain editable before submission.
-- Generated audio is stored under `data/audio_productions/` and included in checksum-validated Story Factory backups.
-- Upstream TTS-Story code is Apache-2.0, while TTS models, weights, voices, and provider services retain separate licenses/terms.
-- Setup and use: `docs/AUDIO_PRODUCTION.md`.
-- Completed in the audio chapter-export increment: chapter ZIP download plus M4B request, progress refresh and local download.
-- Completed in the chunk-review increment: completed-job review restore, chunk list/preview, targeted chunk regeneration, and chapter/Full Story rebuild.
-- Added lightweight Audio Quality Control: file presence/size checks, WAV PCM header and digital-silence checks, and chunk duration metadata outlier detection.
-- Added speaker-wide bulk regeneration using sequential per-chunk API calls, chunk-level FX preview/apply, and speaker-wide FX apply. Compressed-audio waveform analysis and a full end-to-end synthesis test with a configured real TTS engine remain.
+- TTS-Story remains a separate optional service; its source, virtual environment, model files and caches are not bundled into Story Factory Portable.
+- The TTS-Story API key is stored through the OS credential manager; remote non-loopback HTTP is rejected in favor of HTTPS.
+- Generated audio is stored under `data/audio_productions/` and included in validated backups.
+- Compressed waveform analysis requires separately installed FFmpeg; absence of FFmpeg does not break normal Portable operation.
+- The live E2E test submits one short job only when explicitly enabled. Standard CI uses mocked adapter tests and does not contact external services.
