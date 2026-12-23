@@ -126,6 +126,8 @@ with writer_tab:
         if submitted:
             if not pname.strip():
                 st.error("Hãy nhập tên dự án.")
+            elif not writer_provider.strip() or not writer_model.strip():
+                st.error("Hãy chọn provider và nhập Model ID trước khi tạo dự án.")
             else:
                 pid = create_project(pname, genre, premise_new, provider_id=writer_provider, model_id=writer_model)
                 st.session_state["active_project_id"] = pid
