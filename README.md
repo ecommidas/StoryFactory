@@ -29,6 +29,9 @@ Inspired Creation extracts high-level craft principles only; it must not reprodu
 ## Current limitations
 PDFs must contain a text layer; scanned PDFs need OCR before import. DOCX/EPUB/PDF extraction preserves text, not original layout, images, or all tables. URL entries are references only and are not fetched automatically. Audio/video transcription requires the optional transcription engine. TTS audio production is integrated through a separately installed TTS-Story service; video rendering and automated publishing remain future modules. Short is currently a text version; actual duration depends on TTS voice and speed.
 
+## AI usage
+The **AI Usage** tab summarizes locally stored generation and benchmark calls by provider/model/task, including provider-reported tokens, success/errors and processing time. It does not invent cost estimates when billing metadata is unavailable. See [AI Usage Dashboard](docs/AI_USAGE_DASHBOARD.md).
+
 ## Integration foundation (in progress)
 The development branch adds isolated optional engine install locations. StoryForge and StoryCraft Agent are not bundled into the base portable EXE; TTS-Story is integrated through its separate installation. This avoids Python dependency conflicts and keeps large TTS model weights out of the download.
 
