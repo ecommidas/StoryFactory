@@ -16,26 +16,40 @@ def _generate(prompt, api_key, model=None, max_output_tokens=6000, provider_id="
     context = generation_context if isinstance(generation_context, dict) else {}
     started = time.perf_counter()
     try:
-        result = generate(provider_id, selected_model, prompt, api_key,
-                          temperature=0.8, max_tokens=max_output_tokens)
+        response = generate(provider_id, selected_model, prompt, api_key,
+                            temperature=0.8, max_tokens=max_output_tokens, return_metadata=True)
+        if isinstance(response, tuple) and len(response) == 2:
+            result, provider_metadata = response
+        else:
+            # Backward compatibility for custom adapters and test doubles.
+            result, provider_metadata = response, {}
+        provider_metadata = provider_metadata if isinstance(provider_metadata, dict) else {}
     except Exception as exc:
         _record_generation_safely(prompt, provider_id, selected_model, task_type, context,
                                   "error", (time.perf_counter()-started)*1000, exc)
         raise
     _record_generation_safely(prompt, provider_id, selected_model, task_type, context,
-                              "success", (time.perf_counter()-started)*1000, None)
+                              "success", (time.perf_counter()-started)*1000, None,
+                              result=result, provider_metadata=provider_metadata,
+                              model_version=provider_metadata.get("model_version") or selected_model)
     return result
 
 
-def _record_generation_safely(prompt, provider_id, model, task_type, context, status, duration_ms, error):
+def _record_generation_safely(prompt, provider_id, model, task_type, context, status,
+                              duration_ms, error, result="", provider_metadata=None,
+                              model_version=None):
     try:
         from storyfactory.core import record_generation
+        provider_metadata = provider_metadata if isinstance(provider_metadata, dict) else {}
         record_generation(
             task_type=task_type, provider_id=provider_id, model_id=model,
-            prompt_hash=hashlib.sha256(prompt.encode("utf-8")).hexdigest(), status=status,
-            duration_ms=round(duration_ms), project_id=context.get("project_id"),
+            model_version=model_version or model,
+            prompt_hash=hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
+            output_hash=hashlib.sha256(str(result).encode("utf-8")).hexdigest() if result else "",
+            status=status, duration_ms=round(duration_ms), project_id=context.get("project_id"),
             story_id=context.get("story_id"), chapter_number=context.get("chapter_number"),
-            style_hash=context.get("style_hash"), error_message=str(error or ""),
+            style_hash=context.get("style_hash"), usage=provider_metadata.get("usage"),
+            cost=provider_metadata.get("cost"), error_message=str(error or ""),
             metadata={"max_output_tokens": context.get("max_output_tokens")})
     except Exception:
         # Telemetry must never break story generation if the local DB is unavailable.
