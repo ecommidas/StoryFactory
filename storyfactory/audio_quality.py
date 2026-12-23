@@ -163,7 +163,7 @@ def _inspect_compressed(path, result, *, ffprobe_path=None, ffmpeg_path=None, ti
     result["checks"].extend(["compressed_decode", "waveform_levels"])
     if math.isinf(max_volume) and max_volume < 0:
         result["issues"].append(_issue("error", "digital_silence", "Audio giải mã chỉ chứa digital silence."))
-    elif max_volume >= -0.1:
+    elif max_volume >= -1.0:
         result["issues"].append(_issue("warning", "clipping_risk", "Peak gần 0 dBFS; có nguy cơ clipping."))
     if mean_volume is not None and math.isfinite(mean_volume) and mean_volume < -35:
         result["issues"].append(_issue("warning", "very_low_mean_level", "Mức âm lượng trung bình rất thấp."))
